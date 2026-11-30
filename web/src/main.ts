@@ -46,6 +46,7 @@ import { Replay, floorIndex, type ReplaySession } from './replay'
 import { ZONES, d1DisplayTime, formatWall, makeShifter, parseZoned, toInputValue } from './time'
 import { TradeUI, toast } from './trade'
 import { current, px, setCurrent, setDigitsOverride } from './current'
+import { Mq5ReviewUI, Mq5TradeOverlay, engineBadge, engineColor, type Mq5Dock, type Mq5Trade } from './mq5review'
 
 // ---------- persisted settings ----------
 
@@ -111,6 +112,9 @@ const pickStartBtn = pickBar.querySelector<HTMLButtonElement>('[data-p="start"]'
 const tradeEl = $('trade')
 const btBtn = $<HTMLButtonElement>('bt-btn')
 const btEl = $('bt')
+const mq5Btn = $<HTMLButtonElement>('mq5-btn')
+const mq5El = $('mq5')
+const mq5MiniEl = $('mq5-mini')
 
 const css = getComputedStyle(document.documentElement)
 const color = (name: string) => css.getPropertyValue(name).trim()
@@ -263,10 +267,16 @@ const drawings = new DrawingLayer(
     toTime: (l) => (store ? store.timeOfIndex(l) : 0),
     // magnet: the candle as drawn (in replay the last one is still forming)
     bar: (l) => shown[l] ?? null,
+    bars: () => shown,
+    formatTime: (t) => toInputValue(shift(t)).replace('T', ' ').slice(2),
   },
   chartEl,
 )
 candles.attachPrimitive(drawings)
+const mq5Overlay = new Mq5TradeOverlay({
+  toLogical: (t) => (store ? store.indexOfTime(t) : 0),
+})
+candles.attachPrimitive(mq5Overlay)
 drawings.load(load<Drawing[]>(KEY.drawings, []))
 drawings.onChange = () => save(KEY.drawings, drawings.drawings)
 const drawTools = new DrawTools($('tools'), chartWrap, drawings, {
@@ -332,6 +342,7 @@ const account = new AccountUI({
   zone: () => zone,
   onLoadReplay: (session) => {
     if (btOpen()) setBacktest(false)
+    if (mq5Open()) setMq5(false)
     const s = session as ReplaySession
     const sym = s.symbol ?? 'XAUUSD'
     if (sym !== current().symbol) {
@@ -397,6 +408,7 @@ function syncBtMarkers() {
 
 function setBacktest(open: boolean) {
   if (open && replay) return toast('Exit replay first to run a backtest.', 'bad')
+  if (open && mq5Open()) setMq5(false)
   if (open && !bt) {
     bt = new BacktestUI({
       root: btEl,
@@ -422,6 +434,165 @@ function setBacktest(open: boolean) {
   btEl.hidden = !open
   btBtn.setAttribute('aria-pressed', String(open))
   syncBtMarkers()
+}
+
+// ---------- MQ5 review ----------
+
+let mq5: Mq5ReviewUI | null = null
+let mq5Trades: Mq5Trade[] = []
+let mq5Sel: Mq5Trade | null = null
+const mq5Markers = createSeriesMarkers(candles, [])
+const mq5Open = () => document.body.classList.contains('mq5')
+const mq5Lines = new Map<'entry' | 'tp' | 'sl', ReturnType<typeof candles.createPriceLine>>()
+const MQ5_DATA_URL = `${(import.meta.env.VITE_DATA_URL ?? '/data').replace(/\/$/, '')}/mq5/XAUUSD_AllStar_v3a_L1Max1.json`
+
+function syncMq5PriceLines() {
+  for (const l of mq5Lines.values()) candles.removePriceLine(l)
+  mq5Lines.clear()
+  if (!mq5Open() || !mq5Sel || replay || duelBars) return
+  const t = mq5Sel
+  mq5Lines.set(
+    'entry',
+    candles.createPriceLine({
+      price: t.entry,
+      color: '#e6e9ef',
+      lineWidth: 1,
+      lineStyle: LineStyle.Solid,
+      axisLabelVisible: true,
+      title: `#${t.id} ${engineBadge(t.engineKey)} ${t.side.toUpperCase()}`,
+    }),
+  )
+  if (t.tp > 0) {
+    mq5Lines.set(
+      'tp',
+      candles.createPriceLine({
+        price: t.tp,
+        color: '#26a69a',
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: `TP #${t.id}`,
+      }),
+    )
+  }
+  if (t.sl > 0) {
+    mq5Lines.set(
+      'sl',
+      candles.createPriceLine({
+        price: t.sl,
+        color: '#ef5350',
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: `SL #${t.id}`,
+      }),
+    )
+  }
+}
+
+function syncMq5Markers() {
+  if (!mq5Trades.length || !mq5Open() || replay || duelBars || !shown.length) return mq5Markers.setMarkers([])
+  const first = shown[0].time
+  const end = shown[shown.length - 1].time + store.tfSec
+  const out: SeriesMarker<Time>[] = []
+  const at = (t: number) => (t >= first && t < end ? (shownTimes[floorIndex(shown, t)] ?? null) : null)
+  for (const t of mq5Trades) {
+    const a = at(t.openTime)
+    const b = at(t.closeTime)
+    const col = engineColor(t.engineKey)
+    const sel = mq5Sel?.id === t.id
+    if (a !== null) {
+      out.push(
+        t.side === 'buy'
+          ? { time: a, position: 'belowBar', shape: 'arrowUp', color: col, text: `${sel ? '★' : ''}B·${engineBadge(t.engineKey)}` }
+          : { time: a, position: 'aboveBar', shape: 'arrowDown', color: col, text: `${sel ? '★' : ''}S·${engineBadge(t.engineKey)}` },
+      )
+    }
+    if (b !== null) {
+      const rTxt = t.r !== null ? `${t.r >= 0 ? '+' : ''}${t.r.toFixed(1)}R` : (t.profit >= 0 ? '+' : '') + t.profit.toFixed(0)
+      out.push({
+        time: b,
+        position: t.side === 'buy' ? 'aboveBar' : 'belowBar',
+        shape: 'circle',
+        color: t.profit >= 0 ? '#26a69a' : '#ef5350',
+        text: rTxt,
+      })
+    }
+  }
+  out.sort((x, y) => (x.time as number) - (y.time as number))
+  mq5Markers.setMarkers(out)
+}
+
+function syncMq5Layout(open: boolean, dock: Mq5Dock, minimized: boolean) {
+  document.body.classList.toggle('mq5', open)
+  document.body.classList.toggle('mq5-bot', open && dock === 'bottom')
+  document.body.classList.toggle('mq5-min', open && minimized)
+  mq5El.hidden = !open || minimized
+  mq5MiniEl.hidden = !open || !minimized
+  mq5Btn.setAttribute('aria-pressed', String(open))
+  mq5Overlay.refresh()
+}
+
+function setMq5(open: boolean) {
+  if (open && replay) return toast('Exit replay first to review MT5 trades.', 'bad')
+  if (open && duelBars) return toast('Exit duel first to review MT5 trades.', 'bad')
+  if (open && btOpen()) setBacktest(false)
+  if (open && !mq5) {
+    mq5 = new Mq5ReviewUI({
+      root: mq5El,
+      miniRoot: mq5MiniEl,
+      zone: () => zone,
+      digits: () => current().digits,
+      defaultUrl: MQ5_DATA_URL,
+      onSelectTrade: (t) => {
+        mq5Sel = t
+        mq5Overlay.setTrade(t, current().digits)
+        syncMq5PriceLines()
+        syncMq5Markers()
+      },
+      onJump: async (openTime, closeTime, focus) => {
+        const target = focus === 'exit' ? closeTime : openTime
+        await withBusy(async () => {
+          await store.loadAround(target)
+          render()
+          const iOpen = store.indexOfTime(openTime)
+          const iClose = store.indexOfTime(closeTime)
+          const curSpan = currentSpan()
+          const needed = Math.round(Math.abs(iClose - iOpen) * 1.45 + 36)
+          const span = focus === 'entry' && needed > curSpan && needed <= 500 ? needed : curSpan
+          if (focus === 'entry') {
+            chart.timeScale().setVisibleLogicalRange({ from: iOpen - span * 0.22, to: iOpen + span * 0.78 })
+          } else {
+            setRange(iClose, span)
+          }
+          const b = store.barAt(Math.floor(focus === 'exit' ? iClose : iOpen))
+          if (b) chart.setCrosshairPosition(b.close, displayTime(b.time) as UTCTimestamp, candles)
+          mq5Overlay.refresh()
+        })
+      },
+      onVisibleTradesChange: (list) => {
+        mq5Trades = list
+        syncMq5Markers()
+      },
+      onLayoutChange: (dock, minimized) => {
+        if (mq5Open()) syncMq5Layout(true, dock, minimized)
+      },
+      onClose: () => setMq5(false),
+    })
+  }
+  if (open && mq5) {
+    const lay = mq5.getLayout()
+    syncMq5Layout(true, lay.dock, lay.minimized)
+    if (!mq5.hasDataset()) {
+      if (current().symbol === 'XAUUSD') void mq5.loadDefault()
+      else toast('Switch pair to XAUUSD for AllStar v3a or import an MT5 .htm report.', 'good')
+    }
+  } else {
+    syncMq5Layout(false, 'right', false)
+  }
+  mq5Overlay.setTrade(open ? mq5Sel : null, current().digits)
+  syncMq5PriceLines()
+  syncMq5Markers()
 }
 
 // ---------- duel (F6) ----------
@@ -605,7 +776,7 @@ function setDuelUI(on: boolean) {
   drawings.setDigits(d)
   duelPanelEl.hidden = !on
   if (!on) duelQuickEl.hidden = true
-  for (const el of [gotoInput, gotoForm.querySelector('button')!, replayBtn, btBtn]) (el as HTMLButtonElement).disabled = on
+  for (const el of [gotoInput, gotoForm.querySelector('button')!, replayBtn, btBtn, mq5Btn]) (el as HTMLButtonElement).disabled = on
 }
 
 const duel = new DuelUI(duelPanelEl, duelQuickEl, {
@@ -620,6 +791,7 @@ const duel = new DuelUI(duelPanelEl, duelQuickEl, {
       setReplayUI(false)
     }
     if (btOpen()) setBacktest(false)
+    if (mq5Open()) setMq5(false)
     if (!duelBars) {
       savedDrawings = drawings.drawings
       savedTF = tf
@@ -772,7 +944,11 @@ function render(opts: { incremental?: boolean } = {}) {
   if (replay) {
     trade.refresh()
     updateClock()
-  } else syncBtMarkers()
+  } else {
+    syncBtMarkers()
+    syncMq5Markers()
+    mq5Overlay.refresh()
+  }
   if (duelBars) syncDuelMarkers()
 }
 
@@ -1210,6 +1386,7 @@ function buildReplayControls() {
   replayBtn.addEventListener('click', () => {
     if (replay) return void exitReplay()
     if (btOpen()) setBacktest(false)
+    if (mq5Open()) setMq5(false)
     if (picking) return setPicking(false)
     const saved = load<ReplaySession | null>(KEY.replay, null)
     if (!saved) return setPicking(true)
@@ -1474,6 +1651,7 @@ function buildControls() {
     save(KEY.zone, zone)
     shift = makeShifter(zone)
     render()
+    mq5?.refreshTimes()
     if (r) chart.timeScale().setVisibleLogicalRange(r)
   })
 
@@ -1519,6 +1697,7 @@ function buildControls() {
   chart.timeScale().subscribeVisibleLogicalRangeChange(onRangeChange)
   buildReplayControls()
   btBtn.addEventListener('click', () => setBacktest(!btOpen()))
+  mq5Btn.addEventListener('click', () => setMq5(!mq5Open()))
 }
 
 if (import.meta.env.DEV) {
@@ -1534,6 +1713,8 @@ if (import.meta.env.DEV) {
     startReplay,
     getBacktest: () => bt,
     setBacktest,
+    getMq5: () => mq5,
+    setMq5,
     duel,
   }
 }
