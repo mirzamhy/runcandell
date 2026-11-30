@@ -5,17 +5,20 @@ import type {
   IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
+  ISeriesPrimitiveAxisView,
   Logical,
   SeriesAttachedParameter,
   Time,
 } from 'lightweight-charts'
+import { anchoredVwap, distToQuad, fixedRangeVolumeProfile, snapAngle, type BarLike, type XY } from './drawmath'
 
-/** Drawing tools, roughly the everyday set of the TradingView toolbar. */
+/** Drawing tools, matching the TradingView toolbar set. */
 export type DrawKind =
   | 'trend'
   | 'ray'
   | 'extline'
   | 'arrow'
+  | 'infoline'
   | 'hline'
   | 'hray'
   | 'vline'
@@ -23,12 +26,27 @@ export type DrawKind =
   | 'channel'
   | 'fib'
   | 'fibext'
+  | 'brush'
+  | 'highlighter'
+  | 'path'
+  | 'curve'
   | 'rect'
+  | 'circle'
   | 'ellipse'
+  | 'triangle'
+  | 'arrowup'
+  | 'arrowdown'
   | 'long'
   | 'short'
+  | 'avwap'
+  | 'frvp'
+  | 'pricerange'
+  | 'daterange'
   | 'range'
+  | 'xabcd'
+  | 'elliott'
   | 'text'
+
 export type Tool = 'cursor' | DrawKind
 export type Dash = 'solid' | 'dash' | 'dot'
 export type Magnet = 'off' | 'weak' | 'strong'
@@ -43,11 +61,21 @@ export interface DrawStyle {
   /** shapes: fill color (default = line color) and opacity 0-100 */
   fill?: string
   fillAlpha?: number
+  /** shapes: toggle background fill (default true) */
+  showFill?: boolean
+  /** rectangle: horizontal middle line */
+  midLine?: boolean
+  midColor?: string
+  midDash?: Dash
   /** lines, boxes, fibs: run on to the chart edge */
   extendL?: boolean
   extendR?: boolean
   /** text size in px */
   fontSize?: number
+  /** anchored vwap: show ±1σ standard deviation bands */
+  avwapBands?: boolean
+  /** fixed range volume profile: number of price buckets */
+  frvpBins?: number
 }
 
 /** A point in data space: t = UTC seconds (may be fractional / outside data), p = price. */
@@ -71,9 +99,26 @@ export interface Drawing {
 
 /** Which style options make sense for a tool (style bar and settings dialog). */
 export const CAN = {
-  fill: (k: DrawKind) => k === 'rect' || k === 'ellipse' || k === 'channel',
+  fill: (k: DrawKind) =>
+    k === 'rect' || k === 'ellipse' || k === 'circle' || k === 'triangle' || k === 'channel' || k === 'xabcd',
   extend: (k: DrawKind) => k === 'trend' || k === 'rect' || k === 'fib' || k === 'fibext',
-  label: (k: DrawKind) => k !== 'text' && k !== 'long' && k !== 'short' && k !== 'range',
+  midLine: (k: DrawKind) => k === 'rect',
+  label: (k: DrawKind) =>
+    k !== 'text' &&
+    k !== 'long' &&
+    k !== 'short' &&
+    k !== 'range' &&
+    k !== 'pricerange' &&
+    k !== 'daterange' &&
+    k !== 'brush' &&
+    k !== 'highlighter' &&
+    k !== 'avwap' &&
+    k !== 'frvp' &&
+    k !== 'arrowup' &&
+    k !== 'arrowdown' &&
+    k !== 'xabcd' &&
+    k !== 'elliott' &&
+    k !== 'infoline',
 }
 
 export interface OHLC {
@@ -89,6 +134,10 @@ export interface Axis {
   toTime(l: number): number
   /** candle at a whole logical index (magnet) */
   bar?(l: number): OHLC | null
+  /** currently loaded chart bars for volume-based tools (AVWAP, FRVP) */
+  bars?(): readonly BarLike[]
+  /** timestamp formatting for selected-drawing time axis badges */
+  formatTime?(t: number): string
 }
 
 export const TOOL_LABEL: Record<Tool, string> = {
@@ -97,45 +146,107 @@ export const TOOL_LABEL: Record<Tool, string> = {
   ray: 'Ray',
   extline: 'Extended line',
   arrow: 'Arrow',
+  infoline: 'Info line',
   hline: 'Horizontal line',
   hray: 'Horizontal ray',
   vline: 'Vertical line',
-  cross: 'Cross line',
+  cross: 'Crossline',
   channel: 'Parallel channel',
   fib: 'Fib retracement',
-  fibext: 'Fib extension',
-  rect: 'Rectangle / zone',
+  fibext: 'Trend-based fib extension',
+  brush: 'Brush',
+  highlighter: 'Highlighter',
+  path: 'Path',
+  curve: 'Curve',
+  rect: 'Rectangle',
+  circle: 'Circle',
   ellipse: 'Ellipse',
+  triangle: 'Triangle',
+  arrowup: 'Arrow mark up',
+  arrowdown: 'Arrow mark down',
   long: 'Long position',
   short: 'Short position',
-  range: 'Measure price & time',
+  avwap: 'Anchored VWAP',
+  frvp: 'Fixed range volume profile',
+  pricerange: 'Price range',
+  daterange: 'Date range',
+  range: 'Date and price range',
+  xabcd: 'XABCD pattern',
+  elliott: 'Elliott impulse wave (12345)',
   text: 'Text',
 }
 
-/** clicks needed to place each tool */
+/** clicks needed to place each tool (brush/highlighter/path use special interactive completion) */
 const NEED: Record<DrawKind, number> = {
-  trend: 2, ray: 2, extline: 2, arrow: 2, hline: 1, hray: 1, vline: 1, cross: 1, channel: 3,
-  fib: 2, fibext: 3, rect: 2, ellipse: 2, long: 2, short: 2, range: 2, text: 1,
+  trend: 2,
+  ray: 2,
+  extline: 2,
+  arrow: 2,
+  infoline: 2,
+  hline: 1,
+  hray: 1,
+  vline: 1,
+  cross: 1,
+  channel: 3,
+  fib: 2,
+  fibext: 3,
+  brush: 1,
+  highlighter: 1,
+  path: 999,
+  curve: 3,
+  rect: 2,
+  circle: 2,
+  ellipse: 2,
+  triangle: 3,
+  arrowup: 1,
+  arrowdown: 1,
+  long: 2,
+  short: 2,
+  avwap: 1,
+  frvp: 2,
+  pricerange: 2,
+  daterange: 2,
+  range: 2,
+  xabcd: 5,
+  elliott: 6,
+  text: 1,
 }
+
 export const DEFAULT_STYLE: Record<DrawKind, DrawStyle> = {
   trend: { color: '#4c8dff', width: 2, dash: 'solid' },
   ray: { color: '#4c8dff', width: 2, dash: 'solid' },
   extline: { color: '#4c8dff', width: 2, dash: 'solid' },
   arrow: { color: '#f5a524', width: 2, dash: 'solid' },
+  infoline: { color: '#4c8dff', width: 2, dash: 'solid' },
   hline: { color: '#f5a524', width: 1, dash: 'solid' },
   hray: { color: '#f5a524', width: 1, dash: 'solid' },
   vline: { color: '#9aa4b2', width: 1, dash: 'dash' },
   cross: { color: '#9aa4b2', width: 1, dash: 'dash' },
-  channel: { color: '#a78bfa', width: 1, dash: 'solid' },
+  channel: { color: '#a78bfa', width: 1, dash: 'solid', showFill: true },
   fib: { color: '#2ec4b6', width: 1, dash: 'solid' },
   fibext: { color: '#2ec4b6', width: 1, dash: 'solid' },
-  rect: { color: '#a78bfa', width: 1, dash: 'solid' },
-  ellipse: { color: '#a78bfa', width: 1, dash: 'solid' },
+  brush: { color: '#4c8dff', width: 2, dash: 'solid' },
+  highlighter: { color: '#f5a524', width: 4, dash: 'solid', fillAlpha: 35 },
+  path: { color: '#4c8dff', width: 2, dash: 'solid' },
+  curve: { color: '#4c8dff', width: 2, dash: 'solid' },
+  rect: { color: '#a78bfa', width: 1, dash: 'solid', showFill: true, midLine: false, midDash: 'dash' },
+  circle: { color: '#4c8dff', width: 1, dash: 'solid', showFill: true },
+  ellipse: { color: '#a78bfa', width: 1, dash: 'solid', showFill: true },
+  triangle: { color: '#2ec4b6', width: 1, dash: 'solid', showFill: true },
+  arrowup: { color: '#26a69a', width: 2, dash: 'solid' },
+  arrowdown: { color: '#ef5350', width: 2, dash: 'solid' },
   long: { color: '#26a69a', width: 1, dash: 'solid' },
   short: { color: '#ef5350', width: 1, dash: 'solid' },
+  avwap: { color: '#e879f9', width: 2, dash: 'solid', avwapBands: false },
+  frvp: { color: '#4c8dff', width: 1, dash: 'solid', frvpBins: 32 },
+  pricerange: { color: '#4c8dff', width: 1, dash: 'solid' },
+  daterange: { color: '#4c8dff', width: 1, dash: 'solid' },
   range: { color: '#4c8dff', width: 1, dash: 'solid' },
-  text: { color: '#e6e9ef', width: 2, dash: 'solid', text: 'Text' },
+  xabcd: { color: '#a78bfa', width: 2, dash: 'solid', showFill: true },
+  elliott: { color: '#f5a524', width: 2, dash: 'solid' },
+  text: { color: '#e6e9ef', width: 2, dash: 'solid', text: 'Text', fontSize: 14 },
 }
+
 const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]
 const FIBEXT_LEVELS = [0, 0.382, 0.618, 1, 1.272, 1.618, 2, 2.618]
 const HANDLE_R = 5
@@ -143,7 +254,10 @@ const HIT_PX = 6
 const MAGNET_PX = 14
 const FAR = 1e5
 
-type XY = { x: number; y: number }
+const isFreehand = (k: Tool): boolean => k === 'brush' || k === 'highlighter'
+const isSnapLine = (k: Tool): boolean =>
+  k === 'trend' || k === 'ray' || k === 'extline' || k === 'arrow' || k === 'infoline'
+
 /** A grab point: where it is on screen and what dragging it changes. */
 type Handle = { x: number; y: number; cursor: string; set: (pts: Pt[], pt: Pt) => void }
 type Hit = { id: string; handle: Handle | null }
@@ -161,6 +275,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   selected: string | null = null
   tool: Tool = 'cursor'
   magnet: Magnet = 'off'
+  stayInMode = false
   /** remembered style per tool: new drawings start with the last style used */
   styles: Partial<Record<DrawKind, DrawStyle>> = {}
   onChange: () => void = () => {}
@@ -168,6 +283,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   onSelect: (d: Drawing | null) => void = () => {}
   /** double click on a drawing */
   onOpen: (d: Drawing) => void = () => {}
+  /** inline text editor trigger (on newly placed text or double-click on existing text) */
+  onInlineText?: (d: Drawing, pos: XY, isNew: boolean) => void
   /** hide every drawing (toolbar eye) */
   hideAll = false
   /** current timeframe, for per-timeframe visibility */
@@ -181,11 +298,14 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private requestUpdate: () => void = () => {}
   private draft: Drawing | null = null
   private drag: Drag | null = null
+  private lastFreeXY: XY = { x: -999, y: -999 }
   private digits = 2
   private ctrl = false
   private readonly view: IPrimitivePaneView
   private readonly axis: Axis
   private readonly host: HTMLElement
+  private pAxisViews: ISeriesPrimitiveAxisView[] = []
+  private tAxisViews: ISeriesPrimitiveAxisView[] = []
 
   constructor(axis: Axis, host: HTMLElement) {
     this.axis = axis
@@ -213,6 +333,14 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     return [this.view]
   }
 
+  priceAxisViews(): readonly ISeriesPrimitiveAxisView[] {
+    return this.pAxisViews
+  }
+
+  timeAxisViews(): readonly ISeriesPrimitiveAxisView[] {
+    return this.tAxisViews
+  }
+
   setDigits(d: number) {
     this.digits = d
   }
@@ -225,6 +353,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     this.refresh()
   }
 
+  setStayInMode(on: boolean) {
+    this.stayInMode = on
+  }
+
   load(list: Drawing[]) {
     this.drawings = list
     this.snap = JSON.stringify(list)
@@ -235,6 +367,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
   setTF(tf: string) {
     this.tf = tf
+    this.rebuildAxisViews()
     this.refresh()
   }
 
@@ -276,13 +409,14 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     this.snap = json
     this.drawings = JSON.parse(json) as Drawing[]
     if (!this.drawings.some((d) => d.id === this.selected)) this.selected = null
+    this.rebuildAxisViews()
     this.onSelect(this.selectedDrawing)
     this.onChange()
     this.refresh()
   }
 
   styleOf(d: Drawing): DrawStyle {
-    return d.style ?? DEFAULT_STYLE[d.kind]
+    return d.style ? { ...DEFAULT_STYLE[d.kind], ...d.style } : DEFAULT_STYLE[d.kind]
   }
 
   get selectedDrawing(): Drawing | null {
@@ -291,6 +425,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
   select(id: string | null) {
     this.selected = id
+    this.rebuildAxisViews()
     this.onSelect(this.selectedDrawing)
     this.refresh()
   }
@@ -343,6 +478,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   refresh() {
+    this.rebuildAxisViews()
     this.requestUpdate()
   }
 
@@ -365,12 +501,82 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       this.future = []
       this.snap = now
     }
+    this.rebuildAxisViews()
     this.onChange()
     this.refresh()
   }
 
   private newStyle(kind: DrawKind): DrawStyle {
     return { ...(this.styles[kind] ?? DEFAULT_STYLE[kind]), text: DEFAULT_STYLE[kind].text }
+  }
+
+  // ---- native price & time axis selection highlights ----
+
+  private rebuildAxisViews() {
+    const d = this.selectedDrawing
+    if (!d || !this.chart || !this.series || !this.isVisible(d) || isFreehand(d.kind)) {
+      this.pAxisViews = []
+      this.tAxisViews = []
+      return
+    }
+    const wantPrice = d.kind !== 'vline' && d.kind !== 'daterange'
+    const wantTime = d.kind !== 'hline' && d.kind !== 'pricerange'
+
+    const prices: number[] = []
+    const times: number[] = []
+    if (d.kind === 'circle' && d.pts.length >= 2) {
+      const s = this.screenPts(d)
+      if (s && s.length >= 2) {
+        const r = Math.hypot(s[1].x - s[0].x, s[1].y - s[0].y)
+        const pTop = this.series.coordinateToPrice(s[0].y - r)
+        const pBot = this.series.coordinateToPrice(s[0].y + r)
+        const lL = this.chart.timeScale().coordinateToLogical(s[0].x - r)
+        const lR = this.chart.timeScale().coordinateToLogical(s[0].x + r)
+        if (pTop !== null && pBot !== null) prices.push(pTop, pBot)
+        if (lL !== null && lR !== null) times.push(this.axis.toTime(lL), this.axis.toTime(lR))
+      }
+    } else if (d.kind === 'frvp' && d.pts.length >= 2) {
+      const prof = fixedRangeVolumeProfile(this.axis.bars?.() ?? [], d.pts[0].t, d.pts[1].t, this.styleOf(d).frvpBins ?? 32)
+      if (prof) prices.push(prof.pocPrice, prof.val, prof.vah)
+      else prices.push(d.pts[0].p, d.pts[1].p)
+      times.push(d.pts[0].t, d.pts[1].t)
+    } else if (d.kind === 'avwap') {
+      const av = anchoredVwap(this.axis.bars?.() ?? [], d.pts[0].t)
+      if (av.length) prices.push(av[av.length - 1].vwap)
+      times.push(d.pts[0].t)
+    } else {
+      for (const p of d.pts) {
+        if (wantPrice && !prices.some((q) => Math.abs(q - p.p) < 1e-8)) prices.push(p.p)
+        if (wantTime && !times.some((q) => Math.abs(q - p.t) < 1)) times.push(p.t)
+      }
+    }
+
+    const fmtP = (v: number) => v.toFixed(this.digits)
+    this.pAxisViews = wantPrice
+      ? prices.map((p) => ({
+          coordinate: () => this.y(p) ?? -10000,
+          visible: () => {
+            const y = this.y(p)
+            return y !== null && y >= 0 && y <= (this.chart.panes()[0]?.getHeight() ?? 10000)
+          },
+          text: () => fmtP(p),
+          backColor: () => '#2962ff',
+          textColor: () => '#ffffff',
+        }))
+      : []
+
+    this.tAxisViews = wantTime
+      ? times.map((t) => ({
+          coordinate: () => this.x(t) ?? -10000,
+          visible: () => {
+            const x = this.x(t)
+            return x !== null && x >= 0 && x <= this.chart.timeScale().width()
+          },
+          text: () => this.axis.formatTime?.(t) ?? new Date(t * 1000).toISOString().slice(2, 16).replace('T', ' '),
+          backColor: () => '#2962ff',
+          textColor: () => '#ffffff',
+        }))
+      : []
   }
 
   // ---- coordinates ----
@@ -440,14 +646,26 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     h.addEventListener(
       'dblclick',
       (e) => {
+        if (this.tool === 'path' && this.draft) {
+          e.stopPropagation()
+          this.finishPath()
+          return
+        }
         if (this.tool !== 'cursor') return
         const r = h.getBoundingClientRect()
-        const hit = this.findHit(e.clientX - r.left, e.clientY - r.top)
+        const sx = e.clientX - r.left
+        const sy = e.clientY - r.top
+        const hit = this.findHit(sx, sy)
         const d = hit && this.drawings.find((x) => x.id === hit.id)
         if (!d) return
         e.stopPropagation()
         this.select(d.id)
-        this.onOpen(d)
+        if (d.kind === 'text' && this.onInlineText && !d.locked) {
+          const sp = this.screenPts(d)?.[0] ?? { x: sx, y: sy }
+          this.onInlineText(d, sp, false)
+        } else {
+          this.onOpen(d)
+        }
       },
       true,
     )
@@ -461,6 +679,11 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       ctrl(e)
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+      if (e.key === 'Enter' && this.tool === 'path' && this.draft) {
+        e.preventDefault()
+        this.finishPath()
+        return
+      }
       if (e.key === 'Escape') {
         if (this.draft || this.tool !== 'cursor') this.setTool('cursor')
         else if (this.selected) this.select(null)
@@ -485,17 +708,45 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     e.preventDefault()
   }
 
+  private snapFromEvent(x: number, y: number, e: PointerEvent): Pt | null {
+    if (this.draft && e.shiftKey && isSnapLine(this.draft.kind)) {
+      const s0 = this.screenPts(this.draft)?.[0]
+      if (s0) {
+        const sn = snapAngle(s0, { x, y })
+        return this.toPt(sn.x, sn.y, false)
+      }
+    }
+    return this.toPt(x, y)
+  }
+
   private onDown(e: PointerEvent) {
     if (e.button !== 0) return
     const { x, y } = this.local(e)
     if (!this.inMainPane(y, x)) return
     this.ctrl = e.ctrlKey || e.metaKey
-    const pt = this.toPt(x, y)
+    const pt = isFreehand(this.tool) ? this.toPt(x, y, false) : this.snapFromEvent(x, y, e)
     if (!pt) return
 
     if (this.tool !== 'cursor') {
       this.block(e)
       const kind = this.tool
+      if (isFreehand(kind)) {
+        this.draft = { id: crypto.randomUUID(), kind, pts: [pt], style: this.newStyle(kind) }
+        this.lastFreeXY = { x, y }
+        this.host.setPointerCapture(e.pointerId)
+        this.refresh()
+        return
+      }
+      if (kind === 'path') {
+        if (!this.draft) {
+          this.draft = { id: crypto.randomUUID(), kind, pts: [pt, { ...pt }], style: this.newStyle(kind) }
+        } else {
+          this.draft.pts[this.draft.pts.length - 1] = pt
+          if (this.draft.pts.length < 100) this.draft.pts.push({ ...pt })
+        }
+        this.refresh()
+        return
+      }
       if (!this.draft) {
         this.draft = { id: crypto.randomUUID(), kind, pts: [pt], style: this.newStyle(kind) }
         if (NEED[kind] === 1) this.finishDraft()
@@ -529,7 +780,18 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     const { x, y } = this.local(e)
     this.ctrl = e.ctrlKey || e.metaKey
     if (this.draft) {
-      const pt = this.toPt(x, y)
+      if (isFreehand(this.draft.kind)) {
+        if (Math.hypot(x - this.lastFreeXY.x, y - this.lastFreeXY.y) >= 4 && this.draft.pts.length < 500) {
+          const pt = this.toPt(x, y, false)
+          if (pt) {
+            this.draft.pts.push(pt)
+            this.lastFreeXY = { x, y }
+            this.refresh()
+          }
+        }
+        return
+      }
+      const pt = this.snapFromEvent(x, y, e)
       if (pt) {
         this.draft.pts[this.draft.pts.length - 1] = pt
         this.refresh()
@@ -566,11 +828,49 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   private onUp(e: PointerEvent) {
+    if (this.draft && isFreehand(this.draft.kind)) {
+      this.block(e)
+      if (this.host.hasPointerCapture(e.pointerId)) this.host.releasePointerCapture(e.pointerId)
+      if (this.draft.pts.length === 1) {
+        const p0 = this.draft.pts[0]
+        this.draft.pts.push({ t: this.axis.toTime(this.axis.toLogical(p0.t) + 0.05), p: p0.p })
+      }
+      this.finishDraft()
+      return
+    }
     if (!this.drag) return
     this.block(e)
     this.drag = null
     if (this.host.hasPointerCapture(e.pointerId)) this.host.releasePointerCapture(e.pointerId)
     this.changed()
+  }
+
+  private finishPath() {
+    const d = this.draft
+    if (!d || d.kind !== 'path') return
+    // remove live cursor tail and any duplicate end click produced by dblclick's second pointerdown
+    if (d.pts.length > 2) d.pts.pop()
+    const clean: Pt[] = []
+    for (const p of d.pts) {
+      const prev = clean[clean.length - 1]
+      if (!prev) {
+        clean.push(p)
+        continue
+      }
+      const x0 = this.x(prev.t) ?? 0
+      const y0 = this.y(prev.p) ?? 0
+      const x1 = this.x(p.t) ?? 0
+      const y1 = this.y(p.p) ?? 0
+      if (Math.hypot(x1 - x0, y1 - y0) >= 3) clean.push(p)
+    }
+    if (clean.length < 2) {
+      this.draft = null
+      if (!this.stayInMode) this.setTool('cursor')
+      else this.refresh()
+      return
+    }
+    d.pts = clean
+    this.finishDraft()
   }
 
   private finishDraft() {
@@ -587,15 +887,19 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     }
     this.drawings.push(d)
     this.draft = null
-    this.setTool('cursor')
+    if (!this.stayInMode || d.kind === 'text') this.setTool('cursor')
     this.select(d.id)
     this.changed()
+    if (d.kind === 'text' && this.onInlineText) {
+      const sp = this.screenPts(d)?.[0]
+      if (sp) this.onInlineText(d, sp, true)
+    }
   }
 
   // ---- geometry ----
 
   private screenPts(d: Drawing): XY[] | null {
-    const out = []
+    const out: XY[] = []
     for (const p of d.pts) {
       const x = this.x(p.t)
       const y = this.y(p.p)
@@ -603,6 +907,27 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       out.push({ x, y })
     }
     return out
+  }
+
+  private avwapScreen(d: Drawing): { main: XY[]; upper: XY[]; lower: XY[] } {
+    const bars = this.axis.bars?.() ?? []
+    const pts = anchoredVwap(bars, d.pts[0].t)
+    const main: XY[] = []
+    const upper: XY[] = []
+    const lower: XY[] = []
+    for (const pt of pts) {
+      const x = this.x(bars[pt.index].time)
+      const ym = this.y(pt.vwap)
+      if (x === null || ym === null) continue
+      main.push({ x, y: ym })
+      const yu = this.y(pt.upper)
+      const yl = this.y(pt.lower)
+      if (yu !== null && yl !== null) {
+        upper.push({ x, y: yu })
+        lower.push({ x, y: yl })
+      }
+    }
+    return { main, upper, lower }
   }
 
   /** the second rail of a parallel channel: the base line shifted to pass through point 3 */
@@ -617,16 +942,18 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private segments(d: Drawing, s: XY[], w: number, h: number): [XY, XY][] {
     const [a, b] = s
     switch (d.kind) {
-      case 'trend': {
+      case 'trend':
+      case 'infoline': {
+        if (!b) return []
         const st = this.styleOf(d)
-        return [[st.extendL ? extend(b, a) : a, st.extendR ? extend(a, b) : b]]
+        return [[d.kind === 'trend' && st.extendL ? extend(b, a) : a, d.kind === 'trend' && st.extendR ? extend(a, b) : b]]
       }
       case 'arrow':
-        return [[a, b]]
+        return b ? [[a, b]] : []
       case 'ray':
-        return [[a, extend(a, b)]]
+        return b ? [[a, extend(a, b)]] : []
       case 'extline':
-        return [[extend(b, a), extend(a, b)]]
+        return b ? [[extend(b, a), extend(a, b)]] : []
       case 'hline':
         return [[{ x: 0, y: a.y }, { x: w, y: a.y }]]
       case 'hray':
@@ -639,8 +966,26 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
           [{ x: a.x, y: 0 }, { x: a.x, y: h }],
         ]
       case 'channel': {
+        if (!b) return []
         const off = this.channelOffset(s)
         return [[a, b], [{ x: a.x, y: a.y + off }, { x: b.x, y: b.y + off }]]
+      }
+      case 'brush':
+      case 'highlighter':
+      case 'path':
+      case 'xabcd':
+      case 'elliott': {
+        const segs: [XY, XY][] = []
+        for (let i = 1; i < s.length; i++) segs.push([s[i - 1], s[i]])
+        return segs
+      }
+      case 'triangle': {
+        if (s.length < 3) return s.length === 2 ? [[s[0], s[1]]] : []
+        return [
+          [s[0], s[1]],
+          [s[1], s[2]],
+          [s[2], s[0]],
+        ]
       }
       default:
         return []
@@ -660,12 +1005,19 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       case 'vline':
       case 'cross':
       case 'text':
+      case 'brush':
+      case 'highlighter':
+      case 'arrowup':
+      case 'arrowdown':
         return []
       case 'hray':
+      case 'avwap':
         return [pt(0)]
       case 'rect':
       case 'ellipse':
-      case 'range': {
+      case 'range':
+      case 'pricerange':
+      case 'daterange': {
         if (s.length < 2) return []
         const [a, b] = s
         const mx = (a.x + b.x) / 2
@@ -682,6 +1034,14 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
           { x: mx, y: b.y, cursor: 'ns-resize', set: (p, q) => (p[1].p = q.p) },
           { x: a.x, y: my, cursor: 'ew-resize', set: (p, q) => (p[0].t = q.t) },
           { x: b.x, y: my, cursor: 'ew-resize', set: (p, q) => (p[1].t = q.t) },
+        ]
+      }
+      case 'frvp': {
+        if (s.length < 2) return []
+        const my = (s[0].y + s[1].y) / 2
+        return [
+          { x: s[0].x, y: my, cursor: 'ew-resize', set: (p, q) => (p[0].t = q.t) },
+          { x: s[1].x, y: my, cursor: 'ew-resize', set: (p, q) => (p[1].t = q.t) },
         ]
       }
       case 'channel': {
@@ -736,7 +1096,11 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       if (!this.isVisible(d)) continue
       const s = this.screenPts(d)
       if (!s) continue
-      if (!d.locked) for (const hd of this.handles(d, s)) if (Math.hypot(hd.x - x, hd.y - y) <= HANDLE_R + 3) return { id: d.id, handle: hd }
+      if (!d.locked) {
+        for (const hd of this.handles(d, s)) {
+          if (Math.hypot(hd.x - x, hd.y - y) <= HANDLE_R + 3) return { id: d.id, handle: hd }
+        }
+      }
       if (this.hitBody(d, s, x, y, w, h)) return { id: d.id, handle: null }
     }
     return null
@@ -745,10 +1109,14 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private hitBody(d: Drawing, s: XY[], x: number, y: number, w: number, h: number): boolean {
     const segs = this.segments(d, s, w, h)
     if (segs.length) {
-      if (segs.some(([a, b]) => distToSegment(x, y, a, b) <= HIT_PX)) return true
-      if (d.kind !== 'channel') return false
-      const off = this.channelOffset(s)
-      return inPolygon(x, y, [s[0], s[1], { x: s[1].x, y: s[1].y + off }, { x: s[0].x, y: s[0].y + off }])
+      const tol = d.kind === 'highlighter' ? HIT_PX + this.styleOf(d).width * 2 : HIT_PX
+      if (segs.some(([a, b]) => distToSegment(x, y, a, b) <= tol)) return true
+      if (d.kind === 'channel') {
+        const off = this.channelOffset(s)
+        return inPolygon(x, y, [s[0], s[1], { x: s[1].x, y: s[1].y + off }, { x: s[0].x, y: s[0].y + off }])
+      }
+      if (d.kind === 'triangle' && s.length >= 3) return inPolygon(x, y, s)
+      return false
     }
     const box = (a: XY, b: XY) => {
       const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)]
@@ -762,13 +1130,40 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         return box(st.extendL ? { x: 0, y: l.y } : l, st.extendR ? { x: w, y: r.y } : r)
       }
       case 'range':
+      case 'pricerange':
+      case 'daterange':
         return box(s[0], s[1])
+      case 'curve':
+        if (s.length < 2) return false
+        return s.length >= 3 ? distToQuad(x, y, s[0], s[2], s[1]) <= HIT_PX : distToSegment(x, y, s[0], s[1]) <= HIT_PX
+      case 'circle': {
+        if (s.length < 2) return false
+        const r = Math.hypot(s[1].x - s[0].x, s[1].y - s[0].y)
+        return Math.hypot(x - s[0].x, y - s[0].y) <= r + HIT_PX
+      }
       case 'ellipse': {
         const cx = (s[0].x + s[1].x) / 2
         const cy = (s[0].y + s[1].y) / 2
         const rx = Math.abs(s[1].x - s[0].x) / 2 + HIT_PX
         const ry = Math.abs(s[1].y - s[0].y) / 2 + HIT_PX
         return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1
+      }
+      case 'arrowup':
+      case 'arrowdown':
+        return Math.hypot(x - s[0].x, y - s[0].y) <= 14
+      case 'avwap': {
+        if (Math.hypot(x - s[0].x, y - s[0].y) <= 10) return true
+        const { main } = this.avwapScreen(d)
+        for (let i = 1; i < main.length; i++) if (distToSegment(x, y, main[i - 1], main[i]) <= HIT_PX) return true
+        return false
+      }
+      case 'frvp': {
+        if (s.length < 2) return false
+        const prof = fixedRangeVolumeProfile(this.axis.bars?.() ?? [], d.pts[0].t, d.pts[1].t, this.styleOf(d).frvpBins ?? 32)
+        if (!prof) return box(s[0], s[1])
+        const y0 = this.y(prof.maxPrice) ?? s[0].y
+        const y1 = this.y(prof.minPrice) ?? s[1].y
+        return box({ x: s[0].x, y: y0 }, { x: s[1].x, y: y1 })
       }
       case 'long':
       case 'short':
@@ -794,8 +1189,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     const st = this.styleOf(d)
     const size = st.fontSize ?? 10 + st.width * 2
     const lines = (st.text || ' ').split('\n')
-    // rough width without a context: ~0.6em per char
-    const w = Math.max(...lines.map((l) => l.length)) * size * 0.6
+    const w = Math.max(40, ...lines.map((l) => l.length * size * 0.6))
     return { x: a.x, y: a.y - size, w, h: lines.length * size * 1.25, size, lines }
   }
 
@@ -840,10 +1234,11 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     ctx.lineWidth = st.width + (selected ? 0.5 : 0)
     ctx.strokeStyle = color
     ctx.fillStyle = color
-    ctx.setLineDash(st.dash === 'dash' ? [7, 4] : st.dash === 'dot' ? [2, 3] : [])
+    const setDash = (dash: Dash) => ctx.setLineDash(dash === 'dash' ? [7, 4] : dash === 'dot' ? [2, 3] : [])
+    setDash(st.dash)
     ctx.font = '11px ui-sans-serif, system-ui, sans-serif'
     const fill = st.fill ?? color
-    const fillA = (st.fillAlpha ?? 15) / 100
+    const fillA = st.showFill === false ? 0 : (st.fillAlpha ?? 15) / 100
     const label = (text: string, x: number, y: number, bg = color, fg = '#0b0e14') => {
       ctx.save()
       ctx.setLineDash([])
@@ -897,15 +1292,70 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       }
       case 'arrow': {
         line(ctx, s[0].x, s[0].y, s[1].x, s[1].y)
-        const ang = Math.atan2(s[1].y - s[0].y, s[1].x - s[0].x)
-        const len = 8 + st.width * 3
+        drawHead(ctx, s[0], s[1], 8 + st.width * 3)
+        break
+      }
+      case 'infoline': {
+        if (s.length < 2) break
+        line(ctx, s[0].x, s[0].y, s[1].x, s[1].y)
+        drawHead(ctx, s[0], s[1], 7 + st.width * 2)
+        const dp = d.pts[1].p - d.pts[0].p
+        const pct = d.pts[0].p ? (dp / d.pts[0].p) * 100 : 0
+        const bars = Math.round(this.axis.toLogical(d.pts[1].t) - this.axis.toLogical(d.pts[0].t))
+        const ang = -Math.round((Math.atan2(s[1].y - s[0].y, s[1].x - s[0].x) * 180) / Math.PI)
+        const txt = `${dp >= 0 ? '+' : ''}${px(dp)} (${pct.toFixed(2)}%) · ${bars}b · ${fmtSpan(Math.abs(d.pts[1].t - d.pts[0].t))} · ${ang}°`
+        const mx = (s[0].x + s[1].x) / 2
+        const my = (s[0].y + s[1].y) / 2
+        label(txt, mx + 8, my + 12, color, '#0b0e14')
+        break
+      }
+      case 'brush':
+      case 'highlighter': {
+        if (s.length < 2) break
+        ctx.save()
         ctx.setLineDash([])
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+        if (d.kind === 'highlighter') {
+          ctx.globalAlpha = (st.fillAlpha ?? 35) / 100
+          ctx.lineWidth = st.width * 4 + 6
+        }
         ctx.beginPath()
-        ctx.moveTo(s[1].x, s[1].y)
-        ctx.lineTo(s[1].x - len * Math.cos(ang - 0.45), s[1].y - len * Math.sin(ang - 0.45))
-        ctx.lineTo(s[1].x - len * Math.cos(ang + 0.45), s[1].y - len * Math.sin(ang + 0.45))
-        ctx.closePath()
-        ctx.fill()
+        ctx.moveTo(s[0].x, s[0].y)
+        for (let i = 1; i < s.length - 1; i++) {
+          const mx = (s[i].x + s[i + 1].x) / 2
+          const my = (s[i].y + s[i + 1].y) / 2
+          ctx.quadraticCurveTo(s[i].x, s[i].y, mx, my)
+        }
+        ctx.lineTo(s[s.length - 1].x, s[s.length - 1].y)
+        ctx.stroke()
+        ctx.restore()
+        break
+      }
+      case 'path': {
+        if (s.length < 2) break
+        ctx.beginPath()
+        ctx.moveTo(s[0].x, s[0].y)
+        for (let i = 1; i < s.length; i++) ctx.lineTo(s[i].x, s[i].y)
+        ctx.stroke()
+        if (s.length >= 2) drawHead(ctx, s[s.length - 2], s[s.length - 1], 7 + st.width * 2)
+        break
+      }
+      case 'curve': {
+        if (s.length < 2) break
+        ctx.beginPath()
+        ctx.moveTo(s[0].x, s[0].y)
+        if (s.length >= 3) ctx.quadraticCurveTo(s[2].x, s[2].y, s[1].x, s[1].y)
+        else ctx.lineTo(s[1].x, s[1].y)
+        ctx.stroke()
+        if (selected && s.length >= 3) {
+          ctx.save()
+          ctx.setLineDash([3, 3])
+          ctx.globalAlpha = 0.4
+          line(ctx, s[0].x, s[0].y, s[2].x, s[2].y)
+          line(ctx, s[1].x, s[1].y, s[2].x, s[2].y)
+          ctx.restore()
+        }
         break
       }
       case 'channel': {
@@ -914,15 +1364,17 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         if (s.length >= 3) {
           const off = this.channelOffset(s)
           line(ctx, a.x, a.y + off, b.x, b.y + off)
-          ctx.fillStyle = fill
-          ctx.globalAlpha = fillA
-          ctx.beginPath()
-          ctx.moveTo(a.x, a.y)
-          ctx.lineTo(b.x, b.y)
-          ctx.lineTo(b.x, b.y + off)
-          ctx.lineTo(a.x, a.y + off)
-          ctx.closePath()
-          ctx.fill()
+          if (fillA > 0) {
+            ctx.fillStyle = fill
+            ctx.globalAlpha = fillA
+            ctx.beginPath()
+            ctx.moveTo(a.x, a.y)
+            ctx.lineTo(b.x, b.y)
+            ctx.lineTo(b.x, b.y + off)
+            ctx.lineTo(a.x, a.y + off)
+            ctx.closePath()
+            ctx.fill()
+          }
           ctx.globalAlpha = 0.6
           ctx.setLineDash([4, 4])
           line(ctx, a.x, a.y + off / 2, b.x, b.y + off / 2)
@@ -934,11 +1386,36 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         const x1 = st.extendR ? width : Math.max(s[0].x, s[1].x)
         const y0 = Math.min(s[0].y, s[1].y)
         const h = Math.abs(s[1].y - s[0].y)
-        ctx.fillStyle = fill
-        ctx.globalAlpha = fillA
-        ctx.fillRect(x0, y0, x1 - x0, h)
-        ctx.globalAlpha = 1
+        if (fillA > 0) {
+          ctx.fillStyle = fill
+          ctx.globalAlpha = fillA
+          ctx.fillRect(x0, y0, x1 - x0, h)
+          ctx.globalAlpha = 1
+        }
         ctx.strokeRect(x0, y0, x1 - x0, h)
+        if (st.midLine) {
+          ctx.save()
+          ctx.strokeStyle = st.midColor ?? color
+          ctx.lineWidth = 1
+          setDash(st.midDash ?? 'dash')
+          const my = Math.round(y0 + h / 2) + 0.5
+          line(ctx, x0, my, x1, my)
+          ctx.restore()
+        }
+        break
+      }
+      case 'circle': {
+        if (s.length < 2) break
+        const r = Math.hypot(s[1].x - s[0].x, s[1].y - s[0].y)
+        ctx.beginPath()
+        ctx.arc(s[0].x, s[0].y, r, 0, Math.PI * 2)
+        if (fillA > 0) {
+          ctx.fillStyle = fill
+          ctx.globalAlpha = fillA
+          ctx.fill()
+          ctx.globalAlpha = 1
+        }
+        ctx.stroke()
         break
       }
       case 'ellipse': {
@@ -946,11 +1423,49 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         const cy = (s[0].y + s[1].y) / 2
         ctx.beginPath()
         ctx.ellipse(cx, cy, Math.abs(s[1].x - s[0].x) / 2, Math.abs(s[1].y - s[0].y) / 2, 0, 0, Math.PI * 2)
-        ctx.fillStyle = fill
-        ctx.globalAlpha = fillA
-        ctx.fill()
-        ctx.globalAlpha = 1
+        if (fillA > 0) {
+          ctx.fillStyle = fill
+          ctx.globalAlpha = fillA
+          ctx.fill()
+          ctx.globalAlpha = 1
+        }
         ctx.stroke()
+        break
+      }
+      case 'triangle': {
+        if (s.length < 2) break
+        ctx.beginPath()
+        ctx.moveTo(s[0].x, s[0].y)
+        ctx.lineTo(s[1].x, s[1].y)
+        if (s.length >= 3) {
+          ctx.lineTo(s[2].x, s[2].y)
+          ctx.closePath()
+          if (fillA > 0) {
+            ctx.fillStyle = fill
+            ctx.globalAlpha = fillA
+            ctx.fill()
+            ctx.globalAlpha = 1
+          }
+        }
+        ctx.stroke()
+        break
+      }
+      case 'arrowup':
+      case 'arrowdown': {
+        const { x, y } = s[0]
+        const dir = d.kind === 'arrowup' ? -1 : 1
+        const sz = 7 + st.width * 2
+        ctx.setLineDash([])
+        ctx.beginPath()
+        ctx.moveTo(x, y + dir * sz)
+        ctx.lineTo(x + sz * 0.75, y)
+        ctx.lineTo(x + sz * 0.3, y)
+        ctx.lineTo(x + sz * 0.3, y - dir * sz * 0.85)
+        ctx.lineTo(x - sz * 0.3, y - dir * sz * 0.85)
+        ctx.lineTo(x - sz * 0.3, y)
+        ctx.lineTo(x - sz * 0.75, y)
+        ctx.closePath()
+        ctx.fill()
         break
       }
       case 'fib':
@@ -971,27 +1486,184 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         }
         break
       }
+      case 'avwap': {
+        const { main, upper, lower } = this.avwapScreen(d)
+        if (main.length >= 2) {
+          if (st.avwapBands && upper.length >= 2) {
+            ctx.save()
+            ctx.globalAlpha = 0.55
+            ctx.setLineDash([4, 3])
+            ctx.lineWidth = 1
+            tracePoly(ctx, upper)
+            tracePoly(ctx, lower)
+            ctx.restore()
+          }
+          ctx.save()
+          ctx.lineJoin = 'round'
+          tracePoly(ctx, main)
+          ctx.restore()
+          const tail = main[main.length - 1]
+          label('AVWAP', Math.min(width - 54, tail.x + 6), tail.y, color, '#0b0e14')
+        } else {
+          label('AVWAP', s[0].x + 6, s[0].y, color, '#0b0e14')
+        }
+        ctx.beginPath()
+        ctx.arc(s[0].x, s[0].y, 4, 0, Math.PI * 2)
+        ctx.fill()
+        break
+      }
+      case 'frvp': {
+        if (s.length < 2) break
+        const x0 = Math.min(s[0].x, s[1].x)
+        const x1 = Math.max(s[0].x, s[1].x)
+        const bars = this.axis.bars?.() ?? []
+        const prof = fixedRangeVolumeProfile(bars, d.pts[0].t, d.pts[1].t, st.frvpBins ?? 32)
+        if (!prof) {
+          ctx.strokeRect(x0, Math.min(s[0].y, s[1].y), Math.max(8, x1 - x0), Math.max(8, Math.abs(s[1].y - s[0].y)))
+          label('FRVP (no bars)', x0 + 4, (s[0].y + s[1].y) / 2, color, '#0b0e14')
+          break
+        }
+        const yTop = this.y(prof.maxPrice) ?? Math.min(s[0].y, s[1].y)
+        const yBot = this.y(prof.minPrice) ?? Math.max(s[0].y, s[1].y)
+        ctx.save()
+        ctx.setLineDash([3, 3])
+        ctx.globalAlpha = 0.4
+        ctx.strokeRect(x0, Math.min(yTop, yBot), x1 - x0, Math.abs(yBot - yTop))
+        ctx.restore()
+
+        const profW = Math.max(36, Math.min(180, (x1 - x0) * 0.45))
+        for (const bin of prof.bins) {
+          if (bin.total <= 0 || prof.maxVol <= 0) continue
+          const bh0 = this.y(bin.hi)
+          const bh1 = this.y(bin.lo)
+          if (bh0 === null || bh1 === null) continue
+          const ry = Math.min(bh0, bh1)
+          const rh = Math.max(1.5, Math.abs(bh1 - bh0) - 1)
+          const totalW = (bin.total / prof.maxVol) * profW
+          const upW = totalW * (bin.upVol / bin.total)
+          const dnW = totalW - upW
+          ctx.fillStyle = '#26a69a'
+          ctx.globalAlpha = bin.inVA ? 0.72 : 0.28
+          ctx.fillRect(x0, ry, upW, rh)
+          ctx.fillStyle = '#ef5350'
+          ctx.fillRect(x0 + upW, ry, dnW, rh)
+        }
+        ctx.globalAlpha = 1
+        // VAH / VAL dotted bounds
+        const yVah = this.y(prof.vah)
+        const yVal = this.y(prof.val)
+        ctx.save()
+        ctx.strokeStyle = 'rgba(163,155,198,0.65)'
+        ctx.lineWidth = 1
+        ctx.setLineDash([3, 3])
+        if (yVah !== null) line(ctx, x0, yVah, x1, yVah)
+        if (yVal !== null) line(ctx, x0, yVal, x1, yVal)
+        ctx.restore()
+        // POC horizontal highlight
+        const yPoc = this.y(prof.pocPrice)
+        if (yPoc !== null) {
+          ctx.save()
+          ctx.setLineDash([])
+          ctx.strokeStyle = '#ff6d00'
+          ctx.lineWidth = 2
+          line(ctx, x0, yPoc, x1, yPoc)
+          ctx.restore()
+          label(`POC ${px(prof.pocPrice)}`, x1 + 4, yPoc, '#ff6d00', '#ffffff')
+        }
+        break
+      }
       case 'long':
       case 'short':
         this.paintPosition(ctx, d, s, label)
         break
-      case 'range': {
+      case 'range':
+      case 'pricerange':
+      case 'daterange': {
         const [a, b] = s
-        const up = d.pts[1].p >= d.pts[0].p
-        ctx.fillStyle = up ? 'rgba(76,141,255,0.16)' : 'rgba(239,83,80,0.16)'
-        ctx.strokeStyle = up ? '#4c8dff' : '#ef5350'
+        if (s.length < 2) break
+        const up = d.kind === 'daterange' ? b.x >= a.x : d.pts[1].p >= d.pts[0].p
+        const tint = d.kind === 'daterange' ? 'rgba(76,141,255,0.16)' : up ? 'rgba(76,141,255,0.16)' : 'rgba(239,83,80,0.16)'
+        const accent = d.kind === 'daterange' ? '#4c8dff' : up ? '#4c8dff' : '#ef5350'
+        ctx.fillStyle = tint
+        ctx.strokeStyle = accent
         ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y))
         ctx.setLineDash([])
         const mx = (a.x + b.x) / 2
         const my = (a.y + b.y) / 2
-        arrowLine(ctx, mx, a.y, mx, b.y)
-        arrowLine(ctx, a.x, my, b.x, my)
+        if (d.kind !== 'daterange') arrowLine(ctx, mx, a.y, mx, b.y)
+        if (d.kind !== 'pricerange') arrowLine(ctx, a.x, my, b.x, my)
         const dp = d.pts[1].p - d.pts[0].p
-        const pct = (dp / d.pts[0].p) * 100
+        const pct = d.pts[0].p ? (dp / d.pts[0].p) * 100 : 0
         const bars = Math.round(this.axis.toLogical(d.pts[1].t) - this.axis.toLogical(d.pts[0].t))
-        const text = `${dp >= 0 ? '+' : ''}${px(dp)} (${pct.toFixed(2)}%) · ${bars} bars · ${fmtSpan(Math.abs(d.pts[1].t - d.pts[0].t))}`
+        const span = fmtSpan(Math.abs(d.pts[1].t - d.pts[0].t))
+        const text =
+          d.kind === 'pricerange'
+            ? `${dp >= 0 ? '+' : ''}${px(dp)} (${pct.toFixed(2)}%)`
+            : d.kind === 'daterange'
+              ? `${bars} bars · ${span}`
+              : `${dp >= 0 ? '+' : ''}${px(dp)} (${pct.toFixed(2)}%) · ${bars} bars · ${span}`
         const w = ctx.measureText(text).width + 10
-        label(text, mx - w / 2, Math.max(a.y, b.y) + 16, up ? '#4c8dff' : '#ef5350', '#fff')
+        label(text, mx - w / 2, Math.max(a.y, b.y) + 16, accent, '#fff')
+        break
+      }
+      case 'xabcd': {
+        const names = ['X', 'A', 'B', 'C', 'D']
+        if (s.length >= 3 && fillA > 0) {
+          ctx.fillStyle = fill
+          ctx.globalAlpha = fillA
+          ctx.beginPath()
+          ctx.moveTo(s[0].x, s[0].y)
+          ctx.lineTo(s[1].x, s[1].y)
+          ctx.lineTo(s[2].x, s[2].y)
+          ctx.closePath()
+          ctx.fill()
+          if (s.length >= 5) {
+            ctx.beginPath()
+            ctx.moveTo(s[2].x, s[2].y)
+            ctx.lineTo(s[3].x, s[3].y)
+            ctx.lineTo(s[4].x, s[4].y)
+            ctx.closePath()
+            ctx.fill()
+          }
+          ctx.globalAlpha = 1
+        }
+        tracePoly(ctx, s)
+        ctx.save()
+        ctx.setLineDash([4, 3])
+        ctx.globalAlpha = 0.75
+        const ratio = (i0: number, i1: number, numA: number, numB: number, denA: number, denB: number) => {
+          if (i1 >= s.length) return
+          line(ctx, s[i0].x, s[i0].y, s[i1].x, s[i1].y)
+          const num = Math.abs(d.pts[numB].p - d.pts[numA].p)
+          const den = Math.abs(d.pts[denB].p - d.pts[denA].p)
+          if (den > 0) {
+            ctx.fillStyle = color
+            ctx.fillText((num / den).toFixed(3), (s[i0].x + s[i1].x) / 2 + 3, (s[i0].y + s[i1].y) / 2 - 4)
+          }
+        }
+        ratio(0, 2, 1, 2, 0, 1) // XB: AB/XA
+        ratio(1, 3, 2, 3, 1, 2) // AC: BC/AB
+        ratio(2, 4, 3, 4, 2, 3) // BD: CD/BC
+        ratio(0, 4, 1, 4, 0, 1) // XD: AD/XA
+        ctx.restore()
+        s.forEach((p, idx) => label(names[idx] ?? String(idx), p.x + 5, p.y - 8, color, '#0b0e14'))
+        break
+      }
+      case 'elliott': {
+        tracePoly(ctx, s)
+        ctx.save()
+        ctx.setLineDash([])
+        ctx.font = 'bold 11px ui-sans-serif, system-ui, sans-serif'
+        ctx.textAlign = 'center'
+        s.forEach((p, idx) => {
+          const prev = s[idx - 1]
+          const next = s[idx + 1]
+          const peak = (prev ? p.y <= prev.y : next ? p.y < next.y : true)
+          ctx.fillStyle = color
+          ctx.textBaseline = peak ? 'bottom' : 'top'
+          ctx.fillText(`(${idx})`, p.x, p.y + (peak ? -6 : 6))
+        })
+        ctx.restore()
         break
       }
       case 'text': {
@@ -1004,7 +1676,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
           ctx.globalAlpha = 0.5
           ctx.setLineDash([3, 3])
           ctx.lineWidth = 1
-          const w = Math.max(...m.lines.map((l) => ctx.measureText(l).width))
+          const w = Math.max(40, ...m.lines.map((l) => ctx.measureText(l).width))
           ctx.strokeRect(m.x - 4, m.y - 4, w + 8, m.h + 8)
         }
         break
@@ -1021,7 +1693,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       ctx.textBaseline = 'bottom'
       const a = s[0]
       const b = s[1] ?? s[0]
-      if (d.kind === 'rect' || d.kind === 'ellipse' || d.kind === 'channel') {
+      if (d.kind === 'rect' || d.kind === 'ellipse' || d.kind === 'circle' || d.kind === 'triangle' || d.kind === 'channel') {
         ctx.textBaseline = 'top'
         ctx.fillText(st.text, Math.min(a.x, b.x) + 6, Math.min(a.y, b.y) + 4)
       } else if (d.kind === 'hline' || d.kind === 'hray' || d.kind === 'cross') {
@@ -1048,7 +1720,6 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         ctx.stroke()
       }
       if (d.locked) {
-        // padlock badge next to the first point
         const p = s[0]
         ctx.fillStyle = color
         ctx.fillRect(p.x + 6, p.y - 12, 8, 6)
@@ -1063,10 +1734,14 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   /** Long/short position box: target zone, stop zone, prices and reward:risk. */
-  private paintPosition(ctx: CanvasRenderingContext2D, d: Drawing, s: XY[], label: (t: string, x: number, y: number, bg?: string, fg?: string) => number) {
+  private paintPosition(
+    ctx: CanvasRenderingContext2D,
+    d: Drawing,
+    s: XY[],
+    label: (t: string, x: number, y: number, bg?: string, fg?: string) => number,
+  ) {
     const entry = d.pts[0].p
     const target = d.pts[1].p
-    // while placing, the stop is the mirror of the target
     const stop = d.pts[2]?.p ?? entry - (target - entry)
     const ye = s[0].y
     const yt = s[1].y
@@ -1114,6 +1789,27 @@ function line(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number,
   ctx.moveTo(x0, y0)
   ctx.lineTo(x1, y1)
   ctx.stroke()
+}
+
+function tracePoly(ctx: CanvasRenderingContext2D, pts: XY[]) {
+  if (pts.length < 2) return
+  ctx.beginPath()
+  ctx.moveTo(pts[0].x, pts[0].y)
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y)
+  ctx.stroke()
+}
+
+function drawHead(ctx: CanvasRenderingContext2D, from: XY, to: XY, len: number) {
+  const ang = Math.atan2(to.y - from.y, to.x - from.x)
+  ctx.save()
+  ctx.setLineDash([])
+  ctx.beginPath()
+  ctx.moveTo(to.x, to.y)
+  ctx.lineTo(to.x - len * Math.cos(ang - 0.45), to.y - len * Math.sin(ang - 0.45))
+  ctx.lineTo(to.x - len * Math.cos(ang + 0.45), to.y - len * Math.sin(ang + 0.45))
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
 }
 
 function arrowLine(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
