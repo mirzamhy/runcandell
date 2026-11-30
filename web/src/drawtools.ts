@@ -2,6 +2,7 @@
  * Drawing UI around DrawingLayer: TradingView-style left toolbar, flyouts with Favorites stars,
  * draggable Favorites floating bar, inline chart text editor, style bar, and 4-tab settings modal.
  */
+import { EXTRA_PT_NAMES } from './drawextra'
 import {
   CAN,
   DEFAULT_STYLE,
@@ -54,35 +55,78 @@ const ICON: Record<IconKey, string> = {
   cursor: '<path class="solid" d="M5 3l10 6-4.5 1.2L13 15l-1.8.9-2.4-4.8L5 14z"/>',
   trend: '<path d="M4 16L16 4"/><circle cx="4" cy="16" r="1.8"/><circle cx="16" cy="4" r="1.8"/>',
   ray: '<path d="M4 16L18 2"/><circle cx="4" cy="16" r="1.8"/><circle cx="10" cy="10" r="1.8"/>',
-  extline: '<path d="M1 19L19 1"/><circle cx="7" cy="13" r="1.8"/><circle cx="13" cy="7" r="1.8"/>',
-  arrow: '<path d="M4 16L15 5M15 5H9M15 5v6"/>',
   infoline: '<path d="M4 15L14 5"/><rect x="11" y="11" width="6.5" height="5" rx="1"/><circle cx="4" cy="15" r="1.5"/>',
+  extline: '<path d="M1 19L19 1"/><circle cx="7" cy="13" r="1.8"/><circle cx="13" cy="7" r="1.8"/>',
+  trendangle: '<path d="M4 15L15 5M4 15h11"/><path d="M10 15a6 6 0 0 0-2.2-4.6"/>',
   hline: '<path d="M2 10h16"/><circle cx="10" cy="10" r="1.8"/>',
   hray: '<path d="M6 10h12"/><circle cx="6" cy="10" r="1.8"/>',
   vline: '<path d="M10 2v16"/><circle cx="10" cy="10" r="1.8"/>',
   cross: '<path d="M2 10h16M10 2v16"/><circle cx="10" cy="10" r="1.8"/>',
   channel: '<path d="M3 12L12 3M8 17L17 8"/><path d="M5.5 14.5l9-9" stroke-dasharray="2 2"/>',
+  regtrend: '<path d="M3 14L17 6M3 10L17 2"/><path d="M3 12L17 4" stroke-dasharray="2 2"/>',
+  flatchannel: '<path d="M3 11L17 4M3 16h14"/>',
+  disjoint: '<path d="M3 12L17 5M3 15L17 17"/>',
+  pitchfork: '<path d="M4 16L16 4M3 11l8-8M9 17l8-8"/>',
+  schiff: '<path d="M4 16V10l12-6M4 7l9-4M8 17l9-4"/>',
+  modschiff: '<path d="M4 16L8 10l8-6M5 6l9-3M8 17l9-4"/>',
+  insidefork: '<path d="M4 16L15 5M6 11l6-6M9 14l6-6"/>',
   fib: '<path d="M3 4h14M3 8h14M3 12h14M3 16h14"/>',
   fibext: '<path d="M3 17l4-9 3 5 2-4"/><path d="M12 5h6M12 9h6M12 13h6M12 17h6"/>',
-  brush: '<path d="M14 3l3 3-8 8c-1.5 1.5-4 1.5-5 1 1-1.5.5-3 2-4.5z"/>',
-  highlighter: '<path d="M12 3l5 5-7 7H5v-5z"/><path d="M3 17h7"/>',
-  path: '<path d="M3 15l4-7 4 4 5-7"/><path d="M13 5h3v3"/><circle cx="3" cy="15" r="1.4"/><circle cx="7" cy="8" r="1.4"/><circle cx="11" cy="12" r="1.4"/>',
-  curve: '<path d="M4 15C6 4 14 4 16 15"/><circle cx="4" cy="15" r="1.5"/><circle cx="10" cy="6" r="1.5"/><circle cx="16" cy="15" r="1.5"/>',
-  rect: '<rect x="3.5" y="5.5" width="13" height="9"/>',
-  circle: '<circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="1.2"/>',
-  ellipse: '<ellipse cx="10" cy="10" rx="7" ry="5"/>',
-  triangle: '<path d="M10 4L17 16H3z"/>',
-  arrowup: '<path d="M10 4l5 6h-3v6H8v-6H5z"/>',
-  arrowdown: '<path d="M10 16l5-6h-3V4H8v6H5z"/>',
+  fibchannel: '<path d="M3 10L12 3M5 14L14 7M7 18L16 11"/>',
+  fibtime: '<path d="M4 3v14M7 3v14M11 3v14M17 3v14"/>',
+  fibfan: '<path d="M3 16L17 4M3 16L17 9M3 16L17 14"/>',
+  fibtrendtime: '<path d="M3 14l4-5M10 3v14M13 3v14M17 3v14"/>',
+  fibcircle: '<circle cx="10" cy="10" r="3"/><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="8.5"/>',
+  fibspiral: '<path d="M10 10a2 2 0 1 1 2 2a4 4 0 1 1-4-4a6.5 6.5 0 0 1 6.5 6.5"/>',
+  fibarc: '<path d="M4 15a8 8 0 0 1 12 0M6.5 15a5 5 0 0 1 7 0"/>',
+  fibwedge: '<path d="M4 16L16 4M4 16h13M10 16a6 6 0 0 0-1.8-4.2M14 16a10 10 0 0 0-3-7"/>',
+  pitchfan: '<path d="M4 16L15 5M4 16L17 10M4 16L10 3M10 3L17 10"/>',
+  gannbox: '<rect x="3.5" y="4" width="13" height="12"/><path d="M3.5 10h13M10 4v12M3.5 4l13 12M3.5 16l13-12"/>',
+  gannsqfix: '<rect x="4" y="4" width="12" height="12"/><circle cx="10" cy="10" r="6"/><path d="M4 4l12 12M4 16L16 4"/>',
+  gannsq: '<rect x="3.5" y="4" width="13" height="12"/><ellipse cx="10" cy="10" rx="6.5" ry="6"/><path d="M3.5 4l13 12"/>',
+  gannfan: '<path d="M4 16L16 4M4 16L11 4M4 16L16 11M4 16h13"/>',
+  xabcd: '<path d="M2.5 14L6 5l4 8 3.5-9L17.5 12"/><circle cx="6" cy="5" r="1.2"/><circle cx="10" cy="13" r="1.2"/><circle cx="13.5" cy="4" r="1.2"/>',
+  cypher: '<path d="M2.5 14L6 4l4 8 4-9L17.5 10"/><path d="M2.5 14L14 3" stroke-dasharray="2 2"/>',
+  hns: '<path d="M2 15l3-5 2.5 2L10 4l2.5 8 2.5-2 3 5"/><path d="M4 13h12" stroke-dasharray="2 2"/>',
+  abcd: '<path d="M3 14L7.5 5 12 13 16.5 4"/>',
+  tripat: '<path d="M3 5l14 4-14 6z"/>',
+  threedrives: '<path d="M2 15l3-6 2 3 3-6 2 3 3-5 3 5"/>',
+  elliott: '<path d="M2.5 15L5.5 8l3 4 4-8 2.5 5 2.5-6"/>',
+  elliottabc: '<path d="M3 13l5-7 4 6 5-7"/>',
+  elliotttri: '<path d="M3 5l4 9 3-7 3 5 3-4 2 2"/>',
+  elliottwxy: '<path d="M3 6l4 8 3-5 3 5 4-8"/>',
+  elliottwxyz: '<path d="M2 13l3-6 3 5 3-6 3 6 3-5"/>',
+  cyclic: '<path d="M4 3v14M8 3v14M12 3v14M16 3v14"/>',
+  timecycles: '<path d="M2 14a4 4 0 0 1 8 0a4 4 0 0 1 8 0"/>',
+  sineline: '<path d="M2 10c2-6 4-6 6 0s4 6 6 0 4-6 6 0"/>',
   long: '<path d="M4 3h12v7H4zM4 10h12v7H4z"/><path d="M10 14V6M7.5 8.5L10 6l2.5 2.5"/>',
   short: '<path d="M4 3h12v7H4zM4 10h12v7H4z"/><path d="M10 6v8M7.5 11.5L10 14l2.5-2.5"/>',
+  forecast: '<rect x="3.5" y="4.5" width="13" height="11"/><path d="M5 14L14 6M14 6h-4M14 6v4"/>',
+  barspattern: '<path d="M4 7v6M7 5v8M11 8v6M14 6v7M17 9v6"/>',
+  ghostfeed: '<path d="M4 12v4M7 9v5M11 10v4M14 7v5M17 5v5" stroke-dasharray="2 1.5"/>',
+  sector: '<path d="M5 15L11 4a9 9 0 0 1 6 11z"/>',
   avwap: '<path d="M3 14c4-1 7-6 14-8"/><circle cx="5" cy="13.5" r="2"/><path d="M3 7v10M9 4v12"/>',
   frvp: '<path d="M4 3v14M16 3v14M4 5h6M4 8h9M4 11h11M4 14h5"/>',
+  avp: '<path d="M4 3v14M4 5h7M4 8h11M4 11h9M4 14h5"/>',
   pricerange: '<path d="M4 4h12M4 16h12M10 5v10M8 7l2-2 2 2M8 13l2 2 2-2"/>',
   daterange: '<path d="M4 4v12M16 4v12M5 10h10M7 8l-2 2 2 2M13 8l2 2-2 2"/>',
   range: '<rect x="3.5" y="3.5" width="13" height="13"/><path d="M10 6v8M8 8l2-2 2 2M8 12l2 2 2-2"/>',
-  xabcd: '<path d="M2.5 14L6 5l4 8 3.5-9L17.5 12"/><circle cx="6" cy="5" r="1.2"/><circle cx="10" cy="13" r="1.2"/><circle cx="13.5" cy="4" r="1.2"/>',
-  elliott: '<path d="M2.5 15L5.5 8l3 4 4-8 2.5 5 2.5-6"/>',
+  brush: '<path d="M14 3l3 3-8 8c-1.5 1.5-4 1.5-5 1 1-1.5.5-3 2-4.5z"/>',
+  highlighter: '<path d="M12 3l5 5-7 7H5v-5z"/><path d="M3 17h7"/>',
+  arrowmarker: '<path d="M4 16L14 6M15 5l-5 1 4 4z"/>',
+  arrow: '<path d="M4 16L15 5M15 5H9M15 5v6"/>',
+  arrowup: '<path d="M10 4l5 6h-3v6H8v-6H5z"/>',
+  arrowdown: '<path d="M10 16l5-6h-3V4H8v6H5z"/>',
+  rect: '<rect x="3.5" y="5.5" width="13" height="9"/>',
+  rotrect: '<path d="M5 11l6-6 5 5-6 6z"/>',
+  path: '<path d="M3 15l4-7 4 4 5-7"/><path d="M13 5h3v3"/><circle cx="3" cy="15" r="1.4"/><circle cx="7" cy="8" r="1.4"/><circle cx="11" cy="12" r="1.4"/>',
+  circle: '<circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="1.2"/>',
+  ellipse: '<ellipse cx="10" cy="10" rx="7" ry="5"/>',
+  polyline: '<path d="M4 14l4-8 6 2 2 7-7-2z"/>',
+  triangle: '<path d="M10 4L17 16H3z"/>',
+  arc: '<path d="M4 14a8 8 0 0 1 12 0"/><circle cx="4" cy="14" r="1.2"/><circle cx="10" cy="10" r="1.2"/><circle cx="16" cy="14" r="1.2"/>',
+  curve: '<path d="M4 15C6 4 14 4 16 15"/><circle cx="4" cy="15" r="1.5"/><circle cx="10" cy="6" r="1.5"/><circle cx="16" cy="15" r="1.5"/>',
+  dblcurve: '<path d="M3 14C6 4 14 16 17 6"/><circle cx="3" cy="14" r="1.2"/><circle cx="17" cy="6" r="1.2"/>',
   text: '<path d="M5 5h10M10 5v11M8 16h4"/>',
   magnet: '<path d="M5 3v7a5 5 0 0 0 10 0V3h-3.5v7a1.5 1.5 0 0 1-3 0V3z"/><path d="M5 6.5h3.5M11.5 6.5H15"/>',
   delete: '<path d="M5 6h10M8 6V4h4v2M6.5 6l.8 10h5.4l.8-10"/>',
@@ -102,41 +146,65 @@ const GROUPS: ToolGroup[] = [
   { name: 'Cursor', tools: ['cursor'] },
   {
     name: 'Lines',
-    tools: ['trend', 'infoline', 'ray', 'extline', 'hline', 'hray', 'vline', 'cross', 'channel'],
+    tools: [
+      'trend', 'ray', 'infoline', 'extline', 'trendangle', 'hline', 'hray', 'vline', 'cross',
+      'channel', 'regtrend', 'flatchannel', 'disjoint',
+      'pitchfork', 'schiff', 'modschiff', 'insidefork',
+    ],
     sections: [
-      { title: 'Lines', tools: ['trend', 'infoline', 'ray', 'extline', 'hline', 'hray', 'vline', 'cross'] },
-      { title: 'Channels', tools: ['channel'] },
+      { title: 'Lines', tools: ['trend', 'ray', 'infoline', 'extline', 'trendangle', 'hline', 'hray', 'vline', 'cross'] },
+      { title: 'Channels', tools: ['channel', 'regtrend', 'flatchannel', 'disjoint'] },
+      { title: 'Pitchforks', tools: ['pitchfork', 'schiff', 'modschiff', 'insidefork'] },
     ],
   },
   {
     name: 'Fibonacci',
-    tools: ['fib', 'fibext'],
-    sections: [{ title: 'Fibonacci', tools: ['fib', 'fibext'] }],
+    tools: [
+      'fib', 'fibext', 'fibchannel', 'fibtime', 'fibfan', 'fibtrendtime', 'fibcircle', 'fibspiral', 'fibarc', 'fibwedge', 'pitchfan',
+      'gannbox', 'gannsqfix', 'gannsq', 'gannfan',
+    ],
+    sections: [
+      { title: 'Fibonacci', tools: ['fib', 'fibext', 'fibchannel', 'fibtime', 'fibfan', 'fibtrendtime', 'fibcircle', 'fibspiral', 'fibarc', 'fibwedge', 'pitchfan'] },
+      { title: 'Gann', tools: ['gannbox', 'gannsqfix', 'gannsq', 'gannfan'] },
+    ],
   },
   {
     name: 'Patterns',
-    tools: ['xabcd', 'elliott'],
+    tools: [
+      'xabcd', 'cypher', 'hns', 'abcd', 'tripat', 'threedrives',
+      'elliott', 'elliottabc', 'elliotttri', 'elliottwxy', 'elliottwxyz',
+      'cyclic', 'timecycles', 'sineline',
+    ],
     sections: [
-      { title: 'Chart patterns', tools: ['xabcd'] },
-      { title: 'Elliott waves', tools: ['elliott'] },
+      { title: 'Chart patterns', tools: ['xabcd', 'cypher', 'hns', 'abcd', 'tripat', 'threedrives'] },
+      { title: 'Elliott waves', tools: ['elliott', 'elliottabc', 'elliotttri', 'elliottwxy', 'elliottwxyz'] },
+      { title: 'Cycles', tools: ['cyclic', 'timecycles', 'sineline'] },
     ],
   },
   {
     name: 'Forecast & Volume',
-    tools: ['long', 'short', 'avwap', 'frvp', 'pricerange', 'daterange', 'range'],
+    tools: [
+      'long', 'short', 'forecast', 'barspattern', 'ghostfeed', 'sector',
+      'avwap', 'frvp', 'avp',
+      'pricerange', 'daterange', 'range',
+    ],
     sections: [
-      { title: 'Forecasting', tools: ['long', 'short'] },
-      { title: 'Volume-based', tools: ['avwap', 'frvp'] },
+      { title: 'Forecasting', tools: ['long', 'short', 'forecast', 'barspattern', 'ghostfeed', 'sector'] },
+      { title: 'Volume-based', tools: ['avwap', 'frvp', 'avp'] },
       { title: 'Measurers', tools: ['pricerange', 'daterange', 'range'] },
     ],
   },
   {
     name: 'Brushes & Shapes',
-    tools: ['brush', 'highlighter', 'arrow', 'arrowup', 'arrowdown', 'rect', 'path', 'circle', 'ellipse', 'triangle', 'curve'],
+    tools: [
+      'brush', 'highlighter',
+      'arrowmarker', 'arrow', 'arrowup', 'arrowdown',
+      'rect', 'rotrect', 'path', 'circle', 'ellipse', 'polyline', 'triangle', 'arc', 'curve', 'dblcurve',
+    ],
     sections: [
       { title: 'Brushes', tools: ['brush', 'highlighter'] },
-      { title: 'Arrows', tools: ['arrow', 'arrowup', 'arrowdown'] },
-      { title: 'Shapes', tools: ['rect', 'path', 'circle', 'ellipse', 'triangle', 'curve'] },
+      { title: 'Arrows', tools: ['arrowmarker', 'arrow', 'arrowup', 'arrowdown'] },
+      { title: 'Shapes', tools: ['rect', 'rotrect', 'path', 'circle', 'ellipse', 'polyline', 'triangle', 'arc', 'curve', 'dblcurve'] },
     ],
   },
   { name: 'Text', tools: ['text'] },
@@ -187,6 +255,7 @@ const KEY = {
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 const PT_NAMES: Partial<Record<DrawKind, string[]>> = {
+  ...EXTRA_PT_NAMES,
   long: ['Entry', 'Target', 'Stop'],
   short: ['Entry', 'Target', 'Stop'],
   channel: ['Start', 'End', 'Width'],
@@ -792,7 +861,7 @@ export class DrawTools {
       k === 'avwap'
         ? row('Bands', `<label class="cs-null"><input type="checkbox" data-st="avwapBands"${st.avwapBands ? ' checked' : ''}> Show ±1σ std dev bands</label>`)
         : '',
-      k === 'frvp'
+      k === 'frvp' || k === 'avp'
         ? row('Row count', sel('frvpBins', st.frvpBins ?? 32, [[16, '16 rows'], [24, '24 rows'], [32, '32 rows'], [48, '48 rows'], [64, '64 rows']]))
         : '',
     ].join('')
@@ -805,12 +874,12 @@ export class DrawTools {
       : ''
 
     const coords =
-      isFreehandKind(k) && d.pts.length > 10
-        ? `<p class="ot-note">Freehand stroke with ${d.pts.length} points.</p>`
+      (isFreehandKind(k) || k === 'polyline') && d.pts.length > 10
+        ? `<p class="ot-note">${TOOL_LABEL[k]} with ${d.pts.length} points.</p>`
         : d.pts
             .map(
               (p, i) => `<div class="dd-pt"><b>${names[i] ?? `Point ${i + 1}`}</b>
-                ${k === 'vline' || k === 'daterange' ? '' : `<label>Price <input type="number" step="${pxStep()}" data-pt="${i}" data-f="p" value="${fmtPx(p.p)}"></label>`}
+                ${k === 'vline' || k === 'daterange' || k === 'fibtime' || k === 'fibtrendtime' || k === 'cyclic' ? '' : `<label>Price <input type="number" step="${pxStep()}" data-pt="${i}" data-f="p" value="${fmtPx(p.p)}"></label>`}
                 ${k === 'hline' || k === 'pricerange' ? '' : `<label>Time <input type="datetime-local" data-pt="${i}" data-f="t" value="${this.opts.toInput(p.t)}"></label>`}</div>`,
             )
             .join('')

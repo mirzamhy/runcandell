@@ -10,7 +10,17 @@ import type {
   SeriesAttachedParameter,
   Time,
 } from 'lightweight-charts'
-import { anchoredVwap, distToQuad, fixedRangeVolumeProfile, snapAngle, type BarLike, type XY } from './drawmath'
+import {
+  EXTRA_DEFAULTS,
+  EXTRA_LABELS,
+  EXTRA_NEED,
+  hitExtra,
+  isExtraFillable,
+  paintExtra,
+  type ExtraHelper,
+  type ExtraKind,
+} from './drawextra'
+import { anchoredVolumeProfile, anchoredVwap, distToQuad, fixedRangeVolumeProfile, snapAngle, type BarLike, type XY } from './drawmath'
 
 /** Drawing tools, matching the TradingView toolbar set. */
 export type DrawKind =
@@ -46,6 +56,7 @@ export type DrawKind =
   | 'xabcd'
   | 'elliott'
   | 'text'
+  | ExtraKind
 
 export type Tool = 'cursor' | DrawKind
 export type Dash = 'solid' | 'dash' | 'dot'
@@ -100,25 +111,29 @@ export interface Drawing {
 /** Which style options make sense for a tool (style bar and settings dialog). */
 export const CAN = {
   fill: (k: DrawKind) =>
-    k === 'rect' || k === 'ellipse' || k === 'circle' || k === 'triangle' || k === 'channel' || k === 'xabcd',
-  extend: (k: DrawKind) => k === 'trend' || k === 'rect' || k === 'fib' || k === 'fibext',
+    k === 'rect' || k === 'ellipse' || k === 'circle' || k === 'triangle' || k === 'channel' || k === 'xabcd' || isExtraFillable(k),
+  extend: (k: DrawKind) => k === 'trend' || k === 'rect' || k === 'fib' || k === 'fibext' || k === 'fibchannel',
   midLine: (k: DrawKind) => k === 'rect',
   label: (k: DrawKind) =>
-    k !== 'text' &&
-    k !== 'long' &&
-    k !== 'short' &&
-    k !== 'range' &&
-    k !== 'pricerange' &&
-    k !== 'daterange' &&
-    k !== 'brush' &&
-    k !== 'highlighter' &&
-    k !== 'avwap' &&
-    k !== 'frvp' &&
-    k !== 'arrowup' &&
-    k !== 'arrowdown' &&
-    k !== 'xabcd' &&
-    k !== 'elliott' &&
-    k !== 'infoline',
+    (k === 'trend' ||
+      k === 'ray' ||
+      k === 'extline' ||
+      k === 'arrow' ||
+      k === 'hline' ||
+      k === 'hray' ||
+      k === 'vline' ||
+      k === 'cross' ||
+      k === 'channel' ||
+      k === 'rect' ||
+      k === 'ellipse' ||
+      k === 'circle' ||
+      k === 'triangle' ||
+      k === 'fib' ||
+      k === 'fibext' ||
+      k === 'trendangle' ||
+      k === 'flatchannel' ||
+      k === 'disjoint' ||
+      k === 'rotrect'),
 }
 
 export interface OHLC {
@@ -141,6 +156,7 @@ export interface Axis {
 }
 
 export const TOOL_LABEL: Record<Tool, string> = {
+  ...EXTRA_LABELS,
   cursor: 'Cursor',
   trend: 'Trendline',
   ray: 'Ray',
@@ -178,6 +194,7 @@ export const TOOL_LABEL: Record<Tool, string> = {
 
 /** clicks needed to place each tool (brush/highlighter/path use special interactive completion) */
 const NEED: Record<DrawKind, number> = {
+  ...EXTRA_NEED,
   trend: 2,
   ray: 2,
   extline: 2,
@@ -213,6 +230,7 @@ const NEED: Record<DrawKind, number> = {
 }
 
 export const DEFAULT_STYLE: Record<DrawKind, DrawStyle> = {
+  ...EXTRA_DEFAULTS,
   trend: { color: '#4c8dff', width: 2, dash: 'solid' },
   ray: { color: '#4c8dff', width: 2, dash: 'solid' },
   extline: { color: '#4c8dff', width: 2, dash: 'solid' },
@@ -255,8 +273,9 @@ const MAGNET_PX = 14
 const FAR = 1e5
 
 const isFreehand = (k: Tool): boolean => k === 'brush' || k === 'highlighter'
+const isMultiClick = (k: Tool): boolean => k === 'path' || k === 'polyline'
 const isSnapLine = (k: Tool): boolean =>
-  k === 'trend' || k === 'ray' || k === 'extline' || k === 'arrow' || k === 'infoline'
+  k === 'trend' || k === 'ray' || k === 'extline' || k === 'arrow' || k === 'infoline' || k === 'trendangle'
 
 /** A grab point: where it is on screen and what dragging it changes. */
 type Handle = { x: number; y: number; cursor: string; set: (pts: Pt[], pt: Pt) => void }
@@ -540,6 +559,11 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       if (prof) prices.push(prof.pocPrice, prof.val, prof.vah)
       else prices.push(d.pts[0].p, d.pts[1].p)
       times.push(d.pts[0].t, d.pts[1].t)
+    } else if (d.kind === 'avp') {
+      const prof = anchoredVolumeProfile(this.axis.bars?.() ?? [], d.pts[0].t, this.styleOf(d).frvpBins ?? 32)
+      if (prof) prices.push(prof.pocPrice, prof.val, prof.vah)
+      else prices.push(d.pts[0].p)
+      times.push(d.pts[0].t)
     } else if (d.kind === 'avwap') {
       const av = anchoredVwap(this.axis.bars?.() ?? [], d.pts[0].t)
       if (av.length) prices.push(av[av.length - 1].vwap)
@@ -646,9 +670,9 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     h.addEventListener(
       'dblclick',
       (e) => {
-        if (this.tool === 'path' && this.draft) {
+        if (isMultiClick(this.tool) && this.draft) {
           e.stopPropagation()
-          this.finishPath()
+          this.finishMultiClick()
           return
         }
         if (this.tool !== 'cursor') return
@@ -679,9 +703,9 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       ctrl(e)
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
-      if (e.key === 'Enter' && this.tool === 'path' && this.draft) {
+      if (e.key === 'Enter' && isMultiClick(this.tool) && this.draft) {
         e.preventDefault()
-        this.finishPath()
+        this.finishMultiClick()
         return
       }
       if (e.key === 'Escape') {
@@ -737,7 +761,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         this.refresh()
         return
       }
-      if (kind === 'path') {
+      if (isMultiClick(kind)) {
         if (!this.draft) {
           this.draft = { id: crypto.randomUUID(), kind, pts: [pt, { ...pt }], style: this.newStyle(kind) }
         } else {
@@ -845,9 +869,9 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     this.changed()
   }
 
-  private finishPath() {
+  private finishMultiClick() {
     const d = this.draft
-    if (!d || d.kind !== 'path') return
+    if (!d || !isMultiClick(d.kind)) return
     // remove live cursor tail and any duplicate end click produced by dblclick's second pointerdown
     if (d.pts.length > 2) d.pts.pop()
     const clean: Pt[] = []
@@ -1012,6 +1036,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         return []
       case 'hray':
       case 'avwap':
+      case 'avp':
         return [pt(0)]
       case 'rect':
       case 'ellipse':
@@ -1180,8 +1205,31 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         const m = this.textBox(d, s[0])
         return x >= m.x - 4 && x <= m.x + m.w + 4 && y >= m.y - 4 && y <= m.y + m.h + 4
       }
-      default:
-        return false
+      default: {
+        const res = hitExtra(d, s, x, y, this.extraHelper(w, h, () => 0))
+        return res ?? false
+      }
+    }
+  }
+
+  private extraHelper(
+    width: number,
+    height: number,
+    label: (text: string, x: number, y: number, bg?: string, fg?: string) => number,
+  ): ExtraHelper {
+    return {
+      width,
+      height,
+      digits: this.digits,
+      x: (t) => this.x(t),
+      y: (p) => this.y(p),
+      toLogical: (t) => this.axis.toLogical(t),
+      bars: () => this.axis.bars?.() ?? [],
+      label,
+      extend,
+      line,
+      distToSegment,
+      inPolygon,
     }
   }
 
@@ -1681,6 +1729,9 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         }
         break
       }
+      default:
+        paintExtra(ctx, d, s, st, selected, this.extraHelper(width, height, label))
+        break
     }
 
     // optional label on lines and boxes
@@ -1693,7 +1744,16 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       ctx.textBaseline = 'bottom'
       const a = s[0]
       const b = s[1] ?? s[0]
-      if (d.kind === 'rect' || d.kind === 'ellipse' || d.kind === 'circle' || d.kind === 'triangle' || d.kind === 'channel') {
+      if (
+        d.kind === 'rect' ||
+        d.kind === 'ellipse' ||
+        d.kind === 'circle' ||
+        d.kind === 'triangle' ||
+        d.kind === 'channel' ||
+        d.kind === 'flatchannel' ||
+        d.kind === 'disjoint' ||
+        d.kind === 'rotrect'
+      ) {
         ctx.textBaseline = 'top'
         ctx.fillText(st.text, Math.min(a.x, b.x) + 6, Math.min(a.y, b.y) + 4)
       } else if (d.kind === 'hline' || d.kind === 'hray' || d.kind === 'cross') {
