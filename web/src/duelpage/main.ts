@@ -2,7 +2,7 @@
  * Duel page: lobby (create, join, my duels, record) and one duel's VS screen with its rounds.
  * Rounds are played on the chart page (chart.html?play=CODE&round=N), which comes back here.
  */
-import { api, duelApi, statsApi, type DuelDetail, type DuelListItem, type DuelPlayer, type DuelRoundResult, type Stats, type User } from '../api'
+import { api, duelApi, insightsApi, statsApi, type DuelDetail, type DuelListItem, type DuelPlayer, type DuelRoundResult, type Stats, type User } from '../api'
 import { mountLogos, setFavicon } from '../shared/brand'
 import { formatWall } from '../time'
 import { EYES_SIGIL } from '../home/mask'
@@ -11,6 +11,8 @@ import '../shared/shell.css'
 import './duel.css'
 import { SYMBOL_LIST, instrument } from '../instruments'
 import { openReview } from './review'
+import { insightsHtml, switchInsightsTab, type InsightsTab } from './insights'
+import type { InsightTrade } from '../engine/insights'
 
 mountLogos()
 setFavicon()
@@ -23,6 +25,7 @@ const REASON: Record<string, string> = { tp: 'TP', sl: 'SL', time: 'Time up', sk
 const SIDE: Record<string, string> = { buy: 'BUY', sell: 'SELL', skip: 'SKIP' }
 
 let me: User | null = null
+let insightTrades: InsightTrade[] = []
 
 function toast(text: string, kind: 'good' | 'bad' = 'good') {
   const t = document.createElement('div')
@@ -95,7 +98,12 @@ function listCard(d: DuelListItem) {
 }
 
 async function renderLobby() {
-  const [list, stats] = await Promise.all([duelApi.list().then((r) => r.items), statsApi.get().catch(() => null)])
+  const [list, stats, ins] = await Promise.all([
+    duelApi.list().then((r) => r.items),
+    statsApi.get().catch(() => null),
+    insightsApi.duels().catch(() => null),
+  ])
+  insightTrades = ins?.trades ?? []
   const open = list.filter((d) => d.status !== 'done')
   const done = list.filter((d) => d.status === 'done')
   app.innerHTML = `
@@ -108,6 +116,7 @@ async function renderLobby() {
       <div class="dp-hero-vs" aria-hidden="true"><span class="a"></span><b>VS</b><span class="b"></span></div>
     </section>
     ${recordHtml(stats)}
+    ${ins ? insightsHtml(insightTrades) : ''}
     <div class="dp-grid">
       <form class="dp-panel dp-create" data-f="create">
         <h2>New duel</h2>
@@ -286,6 +295,10 @@ app.addEventListener('click', async (e) => {
         () => toast('Link copied. Send it to your opponent.'),
         () => toast('Copy it from the link box by hand.', 'bad'),
       )
+    if (el.dataset.a === 'in-tab') {
+      const box = el.closest<HTMLElement>('#insights')
+      if (box) switchInsightsTab(box, insightTrades, el.dataset.v as InsightsTab)
+    }
     if (el.dataset.a === 'review') {
       const code = new URLSearchParams(location.search).get('code')
       if (code) openReview(code.toUpperCase(), Number(el.dataset.round), el.dataset.who)

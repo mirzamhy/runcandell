@@ -477,6 +477,60 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
   })
 
   /**
+   * Every decision of yours in finished duels, in real prices, for the strategy statistics.
+   * Only finished duels: an open duel's pair and date stay hidden.
+   */
+  app.get('/api/insights/duels', (c) => {
+    const user = c.get('user')
+    // settle stale rounds first so a duel that just timed out counts
+    for (const d of db.prepare("SELECT d.* FROM duels d JOIN duel_players p ON p.duel_id = d.id WHERE p.user_id = ? AND d.status = 'open'").all(user.id) as unknown as DuelRow[])
+      sweep(d, user.id)
+    const rows = db
+      .prepare(
+        `SELECT d.code, x.round_no, r.symbol, r.cut_time, x.side, x.order_type, x.order_price, x.entry, x.exit, x.exit_time, x.sl, x.tp, x.r, x.reason
+         FROM duel_decisions x
+         JOIN duels d ON d.id = x.duel_id
+         JOIN duel_rounds r ON r.duel_id = x.duel_id AND r.round_no = x.round_no
+         WHERE x.user_id = ? AND d.status = 'done' AND x.side IS NOT NULL
+         ORDER BY r.cut_time DESC LIMIT 2000`,
+      )
+      .all(user.id) as {
+      code: string
+      round_no: number
+      symbol: string
+      cut_time: number
+      side: string
+      order_type: string | null
+      order_price: number | null
+      entry: number | null
+      exit: number | null
+      exit_time: number | null
+      sl: number | null
+      tp: number | null
+      r: number | null
+      reason: string | null
+    }[]
+    return c.json({
+      trades: rows.map((x) => ({
+        code: x.code,
+        round: x.round_no,
+        symbol: x.symbol,
+        cutTime: x.cut_time,
+        side: x.side,
+        type: x.order_type ?? 'market',
+        price: x.order_price,
+        entry: x.entry,
+        exit: x.exit,
+        exitTime: x.exit_time,
+        sl: x.sl,
+        tp: x.tp,
+        r: x.r ?? 0,
+        reason: x.reason ?? 'skip',
+      })),
+    })
+  })
+
+  /**
    * Dashboard numbers. The weekly board counts only duels that are over (both players done),
    * so an opponent's hidden result never leaks through a total.
    */

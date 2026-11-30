@@ -946,3 +946,168 @@ li.neg .dp-trade b {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- strategy insights ---------- */
+.dp-insights {
+  margin-top: 24px;
+  padding: 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(217, 252, 237, 0.08);
+  background: rgba(7, 6, 15, 0.35);
+}
+.dp-insights h2 {
+  margin: 0 0 4px;
+}
+.in-sum {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.in-findings {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.in-findings li {
+  padding: 10px 12px 10px 34px;
+  border-radius: 12px;
+  background: rgba(157, 140, 255, 0.08);
+  border: 1px solid rgba(157, 140, 255, 0.18);
+  color: #d0caea;
+  font-size: 13px;
+  line-height: 1.5;
+  position: relative;
+}
+.in-findings li::before {
+  content: '';
+  position: absolute;
+  left: 13px;
+  top: 15px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.in-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.in-tabs button {
+  flex: none;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font: 500 13px var(--font);
+  cursor: pointer;
+}
+.in-tabs button[aria-selected='true'] {
+  border-color: var(--accent);
+  background: var(--hover);
+  color: var(--text);
+}
+.in-scroll {
+  overflow-x: auto;
+}
+.in-table {
+  width: 100%;
+  min-width: 520px;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.in-table th,
+.in-table td {
+  padding: 8px 10px;
+  text-align: right;
+  border-bottom: 1px solid rgba(217, 252, 237, 0.06);
+}
+.in-table thead th {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 12px;
+}
+.in-table th[scope='row'],
+.in-table thead th:first-child {
+  text-align: left;
+}
+.in-table small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.in-table tr.few {
+  opacity: 0.6;
+}
+.in-table .pos {
+  color: var(--up);
+}
+.in-table .neg {
+  color: var(--down);
+}
+.in-avg > div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.in-track {
+  position: relative;
+  width: 80px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(217, 252, 237, 0.06);
+}
+.in-track::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: rgba(217, 252, 237, 0.25);
+}
+.in-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+}
+.in-bar.pos {
+  background: var(--up);
+}
+.in-bar.neg {
+  background: var(--down);
+}
+@media (max-width: 640px) {
+  .dp-insights {
+    padding: 14px;
+  }
+  .in-sum {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .in-track {
+    display: none;
+  }
+  /* fit the phone: tighter cells, profit factor dropped (it is in the summary above) */
+  .in-table {
+    min-width: 0;
+    font-size: 12px;
+  }
+  .in-table th,
+  .in-table td {
+    padding: 7px 4px;
+  }
+  .in-table tr > :nth-child(6) {
+    display: none;
+  }
+}

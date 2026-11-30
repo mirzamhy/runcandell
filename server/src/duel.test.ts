@@ -210,3 +210,32 @@ test('review: real candles and trades, only after the duel is over', async () =>
   assert.equal(rv.trades.find((x: { nickname: string }) => x.nickname === 'bob').side, 'skip')
   assert.equal((await b('GET', `/api/duels/${code}/rounds/1/review`)).status, 200, 'both players can review')
 })
+
+test('insights: only your trades from finished duels, in real prices', async () => {
+  const { client } = setup()
+  const a = client()
+  const b = client()
+  await a('POST', '/api/auth/guest', { nickname: 'alice' })
+  await b('POST', '/api/auth/guest', { nickname: 'bob' })
+  // finished solo duel: one trade, one skip
+  const solo = (await a('POST', '/api/duels', { mode: 'solo', ...PARAMS, rounds: 1 })).body.code
+  const s = (await a('POST', `/api/duels/${solo}/rounds/1/start`)).body
+  const entry = s.cut.close + s.cut.spread
+  await a('POST', `/api/duels/${solo}/rounds/1/decide`, { side: 'buy', sl: entry - s.minStop * 2, tp: entry + s.minStop * 4 })
+  const skip = (await a('POST', '/api/duels', { mode: 'solo', ...PARAMS, rounds: 1 })).body.code
+  await a('POST', `/api/duels/${skip}/rounds/1/start`)
+  await a('POST', `/api/duels/${skip}/rounds/1/decide`, { side: 'skip' })
+  // open async duel: must not show yet
+  const open = (await a('POST', '/api/duels', { mode: 'async', ...PARAMS, rounds: 1 })).body.code
+  await b('POST', `/api/duels/${open}/join`)
+  const so = (await a('POST', `/api/duels/${open}/rounds/1/start`)).body
+  await a('POST', `/api/duels/${open}/rounds/1/decide`, { side: 'sell', sl: so.cut.close + so.minStop * 3 })
+
+  const mine = (await a('GET', '/api/insights/duels')).body.trades
+  assert.equal(mine.length, 2, 'finished duel only')
+  assert.deepEqual(mine.map((t: { side: string }) => t.side).sort(), ['buy', 'skip'])
+  const buy = mine.find((t: { side: string }) => t.side === 'buy')
+  assert.ok(buy.entry > 1500, 'real price')
+  assert.equal(buy.symbol, 'XAUUSD')
+  assert.deepEqual((await b('GET', '/api/insights/duels')).body.trades, [], "bob sees none of alice's trades")
+})

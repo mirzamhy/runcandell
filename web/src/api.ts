@@ -266,3 +266,6 @@ export interface Stats {
   board: { rank: number; nickname: string; duels: number; totalR: number; me: boolean }[]
 }
 export const statsApi = { get: () => call<Stats>('GET', '/stats') }
+
+/** your trades from finished duels, real prices, for the strategy statistics */
+export const insightsApi = { duels: () => call<{ trades: import('./engine/insights').InsightTrade[] }>('GET', '/insights/duels') }
