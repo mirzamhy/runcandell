@@ -137,9 +137,9 @@ export function fixedRangeVolumeProfile(
     const span = b.high - b.low
     for (let k = bLo; k <= bHi; k++) {
       const bin = bins[k]
-      const overlap = Math.max(0, Math.min(b.high, bin.hi) - Math.max(b.low, bin.lo))
-      const frac = overlap > 0 ? overlap / span : 1 / (bHi - bLo + 1)
-      const part = vol * frac
+      const overlap = Math.min(b.high, bin.hi) - Math.max(b.low, bin.lo)
+      if (overlap <= 0) continue
+      const part = vol * (overlap / span)
       if (isUp) bin.upVol += part
       else bin.downVol += part
       bin.total += part
@@ -225,4 +225,120 @@ export function snapAngle(origin: XY, target: XY): XY {
   const step = Math.PI / 4
   const ang = Math.round(Math.atan2(dy, dx) / step) * step
   return { x: origin.x + r * Math.cos(ang), y: origin.y + r * Math.sin(ang) }
+}
+
+/** Anchored volume profile from `startTime` through the latest available bar. */
+export function anchoredVolumeProfile(bars: readonly BarLike[], startTime: number, binCount = 32): VolumeProfile | null {
+  if (!bars.length) return null
+  return fixedRangeVolumeProfile(bars, startTime, bars[bars.length - 1].time, binCount)
+}
+
+export interface LinearRegressionResult {
+  startIdx: number
+  endIdx: number
+  intercept: number
+  slope: number
+  std: number
+  pearsonR: number
+}
+
+/** Ordinary least-squares regression channel (close vs bar offset) across `[t0, t1]`. */
+export function linearRegression(bars: readonly BarLike[], t0: number, t1: number): LinearRegressionResult | null {
+  const loT = Math.min(t0, t1)
+  const hiT = Math.max(t0, t1)
+  const start = firstBarAtOrAfter(bars, loT)
+  let end = start - 1
+  for (let i = start; i < bars.length && bars[i].time <= hiT; i++) end = i
+  const n = end - start + 1
+  if (n < 2) return null
+
+  let sx = 0
+  let sy = 0
+  let sxx = 0
+  let sxy = 0
+  for (let k = 0; k < n; k++) {
+    const y = bars[start + k].close
+    sx += k
+    sy += y
+    sxx += k * k
+    sxy += k * y
+  }
+  const mx = sx / n
+  const my = sy / n
+  const denom = sxx - n * mx * mx
+  const slope = denom === 0 ? 0 : (sxy - n * mx * my) / denom
+  const intercept = my - slope * mx
+
+  let rss = 0
+  let tss = 0
+  for (let k = 0; k < n; k++) {
+    const y = bars[start + k].close
+    const yHat = intercept + slope * k
+    rss += (y - yHat) ** 2
+    tss += (y - my) ** 2
+  }
+  const std = Math.sqrt(rss / n)
+  const pearsonR = tss === 0 ? 1 : Math.sqrt(Math.max(0, 1 - rss / tss)) * (slope >= 0 ? 1 : -1)
+  return { startIdx: start, endIdx: end, intercept, slope, std, pearsonR }
+}
+
+/** Origin and median anchor for Andrews / Schiff / Modified Schiff / Inside pitchforks. */
+export function pitchforkOrigin(
+  variant: 'andrews' | 'schiff' | 'modschiff' | 'inside',
+  p0: XY,
+  p1: XY,
+  p2: XY,
+): { origin: XY; mid: XY } {
+  const mid12 = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }
+  if (variant === 'schiff') return { origin: { x: p0.x, y: (p0.y + p1.y) / 2 }, mid: mid12 }
+  if (variant === 'modschiff') return { origin: { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }, mid: mid12 }
+  if (variant === 'inside') return { origin: { x: (p0.x + mid12.x) / 2, y: (p0.y + mid12.y) / 2 }, mid: mid12 }
+  return { origin: p0, mid: mid12 }
+}
+
+/** Circumcircle and sweep direction for a 3-point circular arc passing from `a` through `b` to `c`. */
+export function arcCircle3(
+  a: XY,
+  b: XY,
+  c: XY,
+): { cx: number; cy: number; r: number; a0: number; a1: number; ccw: boolean } | null {
+  const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y))
+  if (Math.abs(d) < 1e-6) return null
+  const a2 = a.x * a.x + a.y * a.y
+  const b2 = b.x * b.x + b.y * b.y
+  const c2 = c.x * c.x + c.y * c.y
+  const cx = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d
+  const cy = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d
+  const r = Math.hypot(a.x - cx, a.y - cy)
+  if (!Number.isFinite(r) || r > 1e5) return null
+  const a0 = Math.atan2(a.y - cy, a.x - cx)
+  const ab = Math.atan2(b.y - cy, b.x - cx)
+  const a1 = Math.atan2(c.y - cy, c.x - cx)
+  const norm = (ang: number) => ((ang % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+  const ccw = norm(ab - a0) > norm(a1 - a0)
+  return { cx, cy, r, a0, a1, ccw }
+}
+
+/** Evaluate cubic Bezier curve `p0 -> p3` with control points `p1, p2` at parameter `t`. */
+export function cubicPoint(p0: XY, p1: XY, p2: XY, p3: XY, t: number): XY {
+  const u = 1 - t
+  const u2 = u * u
+  const t2 = t * t
+  return {
+    x: u2 * u * p0.x + 3 * u2 * t * p1.x + 3 * u * t2 * p2.x + t2 * t * p3.x,
+    y: u2 * u * p0.y + 3 * u2 * t * p1.y + 3 * u * t2 * p2.y + t2 * t * p3.y,
+  }
+}
+
+/** Minimum pixel distance from `(px, py)` to a sampled cubic Bezier curve. */
+export function distToCubic(px: number, py: number, p0: XY, p1: XY, p2: XY, p3: XY, steps = 24): number {
+  let best = Infinity
+  let prev = p0
+  for (let i = 1; i <= steps; i++) {
+    const cur = cubicPoint(p0, p1, p2, p3, i / steps)
+    const d = segDist(px, py, prev, cur)
+    if (d < best) best = d
+    prev = cur
+  }
+  return best
 }
