@@ -5,8 +5,44 @@
  */
 
 export type Series = Float64Array
+export type SourceKind = 'close' | 'open' | 'high' | 'low' | 'hl2' | 'hlc3' | 'ohlc4'
+export type MaKind = 'SMA' | 'EMA' | 'WMA' | 'RMA'
 
 const nan = (n: number) => new Float64Array(n).fill(NaN)
+
+export function sourceSeries(
+  o: ArrayLike<number>,
+  h: ArrayLike<number>,
+  l: ArrayLike<number>,
+  c: ArrayLike<number>,
+  src: SourceKind = 'close',
+): ArrayLike<number> {
+  if (src === 'close') return c
+  if (src === 'open') return o
+  if (src === 'high') return h
+  if (src === 'low') return l
+  const len = c.length
+  const out = new Float64Array(len)
+  if (src === 'hl2') {
+    for (let i = 0; i < len; i++) out[i] = (h[i] + l[i]) / 2
+  } else if (src === 'hlc3') {
+    for (let i = 0; i < len; i++) out[i] = (h[i] + l[i] + c[i]) / 3
+  } else {
+    for (let i = 0; i < len; i++) out[i] = (o[i] + h[i] + l[i] + c[i]) / 4
+  }
+  return out
+}
+
+export function shiftSeries(src: ArrayLike<number>, offset: number): Series {
+  const off = Math.trunc(offset)
+  if (off === 0) return src instanceof Float64Array ? src : Float64Array.from(src)
+  const out = nan(src.length)
+  for (let i = 0; i < src.length; i++) {
+    const j = i - off
+    if (j >= 0 && j < src.length) out[i] = src[j]
+  }
+  return out
+}
 
 function firstFinite(src: ArrayLike<number>, from = 0): number {
   for (let i = from; i < src.length; i++) if (Number.isFinite(src[i])) return i
@@ -43,6 +79,30 @@ export function ema(src: ArrayLike<number>, n: number, alpha = 2 / (n + 1)): Ser
 
 /** Wilder's moving average (RMA), alpha = 1/n. */
 export const rma = (src: ArrayLike<number>, n: number): Series => ema(src, n, 1 / n)
+
+/** Linearly weighted moving average, weights 1..n (latest bar gets weight n). */
+export function wma(src: ArrayLike<number>, n: number): Series {
+  const len = src.length
+  const out = nan(len)
+  const win = Math.max(1, Math.round(n))
+  const start = firstFinite(src)
+  if (start + win > len) return out
+  const denom = (win * (win + 1)) / 2
+  for (let i = start + win - 1; i < len; i++) {
+    let sum = 0
+    for (let k = 0; k < win; k++) sum += src[i - k] * (win - k)
+    out[i] = sum / denom
+  }
+  return out
+}
+
+export function ma(src: ArrayLike<number>, n: number, kind: MaKind = 'SMA'): Series {
+  const win = Math.max(1, Math.round(n))
+  if (kind === 'EMA') return ema(src, win)
+  if (kind === 'WMA') return wma(src, win)
+  if (kind === 'RMA') return rma(src, win)
+  return sma(src, win)
+}
 
 export function stdev(src: ArrayLike<number>, n: number): Series {
   const out = nan(src.length)
@@ -107,15 +167,54 @@ export function rsi(c: ArrayLike<number>, n: number): Series {
   return out
 }
 
-export function macd(c: ArrayLike<number>, fast: number, slow: number, signal: number) {
-  const f = ema(c, fast)
-  const s = ema(c, slow)
+export function macd(
+  c: ArrayLike<number>,
+  fast: number,
+  slow: number,
+  signal: number,
+  oscType: MaKind = 'EMA',
+  sigType: MaKind = 'EMA',
+) {
+  const f = ma(c, fast, oscType)
+  const s = ma(c, slow, oscType)
   const line = nan(c.length)
   for (let i = 0; i < c.length; i++) line[i] = f[i] - s[i]
-  const sig = ema(line, signal)
+  const sig = ma(line, signal, sigType)
   const hist = nan(c.length)
   for (let i = 0; i < c.length; i++) hist[i] = line[i] - sig[i]
   return { line, signal: sig, hist }
+}
+
+/** Stochastic of RSI: 0..100 oscillator matching TradingView Stoch RSI defaults (3, 3, 14, 14). */
+export function stochRsi(
+  c: ArrayLike<number>,
+  rsiLen: number,
+  stochLen: number,
+  kSmooth: number,
+  dSmooth: number,
+) {
+  const len = c.length
+  const r = rsi(c, rsiLen)
+  const raw = nan(len)
+  const win = Math.max(1, Math.round(stochLen))
+  for (let i = win - 1; i < len; i++) {
+    let hi = -Infinity
+    let lo = Infinity
+    let ok = true
+    for (let k = i - win + 1; k <= i; k++) {
+      const v = r[k]
+      if (!Number.isFinite(v)) {
+        ok = false
+        break
+      }
+      if (v > hi) hi = v
+      if (v < lo) lo = v
+    }
+    if (ok) raw[i] = hi === lo ? 50 : (100 * (r[i] - lo)) / (hi - lo)
+  }
+  const k = sma(raw, Math.max(1, Math.round(kSmooth)))
+  const d = sma(k, Math.max(1, Math.round(dSmooth)))
+  return { k, d }
 }
 
 export function stochastic(
@@ -279,6 +378,92 @@ export function pivots(h: ArrayLike<number>, l: ArrayLike<number>, c: ArrayLike<
     curL = Math.min(curL, l[i])
     curC = c[i]
     if (lv) for (const k of keys) out[k][i] = lv[k]
+  }
+  return out
+}
+
+export interface MtfBars {
+  rawTimes: Float64Array
+  o: Float64Array
+  h: Float64Array
+  l: Float64Array
+  c: Float64Array
+  v: Float64Array
+  day: Float64Array
+  bucketIdx: Int32Array
+}
+
+/**
+ * Group chart bars into coarser higher-timeframe OHLCV buckets and keep a mapping back to each bar.
+ * Intraday targets bucket on UTC multiples; D1 uses `day` (already aligned to trading-day boundaries).
+ */
+export function resampleMTF(
+  rawTimes: ArrayLike<number>,
+  o: ArrayLike<number>,
+  h: ArrayLike<number>,
+  l: ArrayLike<number>,
+  c: ArrayLike<number>,
+  v: ArrayLike<number>,
+  day: ArrayLike<number>,
+  targetSec: number,
+): MtfBars {
+  const n = c.length
+  const bucketIdx = new Int32Array(n)
+  const rt: number[] = []
+  const bo: number[] = []
+  const bh: number[] = []
+  const bl: number[] = []
+  const bc: number[] = []
+  const bv: number[] = []
+  const bd: number[] = []
+  let curKey = NaN
+  let idx = -1
+  for (let i = 0; i < n; i++) {
+    const key = targetSec >= 86400 ? day[i] : Math.floor(rawTimes[i] / targetSec) * targetSec
+    if (key !== curKey) {
+      curKey = key
+      idx++
+      rt.push(rawTimes[i])
+      bo.push(o[i])
+      bh.push(h[i])
+      bl.push(l[i])
+      bc.push(c[i])
+      bv.push(v[i])
+      bd.push(day[i])
+    } else {
+      if (h[i] > bh[idx]) bh[idx] = h[i]
+      if (l[i] < bl[idx]) bl[idx] = l[i]
+      bc[idx] = c[i]
+      bv[idx] += v[i]
+    }
+    bucketIdx[i] = idx
+  }
+  return {
+    rawTimes: Float64Array.from(rt),
+    o: Float64Array.from(bo),
+    h: Float64Array.from(bh),
+    l: Float64Array.from(bl),
+    c: Float64Array.from(bc),
+    v: Float64Array.from(bv),
+    day: Float64Array.from(bd),
+    bucketIdx,
+  }
+}
+
+/**
+ * Project a higher-timeframe series back onto chart bars.
+ * When `waitClose` is true, each bar sees only the last completed HTF bucket (causal, zero lookahead).
+ */
+export function projectMTF(htf: ArrayLike<number>, bucketIdx: Int32Array, waitClose: boolean): Series {
+  const n = bucketIdx.length
+  const out = nan(n)
+  for (let i = 0; i < n; i++) {
+    const b = bucketIdx[i]
+    if (waitClose) {
+      if (b > 0 && b - 1 < htf.length) out[i] = htf[b - 1]
+    } else {
+      if (b >= 0 && b < htf.length) out[i] = htf[b]
+    }
   }
   return out
 }
