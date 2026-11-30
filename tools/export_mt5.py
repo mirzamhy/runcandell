@@ -69,7 +69,14 @@ def fetch(sym, a, b, tz_offset_h):
     df = df[(df["time"] >= lo) & (df["time"] < hi)]
     if df.empty:
         return None
-    return df[["time", "open", "high", "low", "close", "tick_volume", "spread"]]
+    df = df[["time", "open", "high", "low", "close", "tick_volume", "spread"]].copy()
+    # Old broker history (2012) has junk spreads up to 67,000 points ($67 on gold) in single bars.
+    # Cap at 10x the month's median so one bad bar cannot wreck a fill; uint16 is the hard limit.
+    med = df["spread"].median()
+    if med > 0:
+        df["spread"] = df["spread"].clip(upper=med * 10)
+    df["spread"] = df["spread"].clip(upper=65535)
+    return df
 
 
 def export(name, sym, start, end, args, now):

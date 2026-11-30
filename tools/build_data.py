@@ -139,6 +139,25 @@ def entry(path, df, base):
     }
 
 
+def spread_fills(raw_months):
+    """Spread to put on bars where the broker recorded 0 (old history, e.g. gold before 2010-11).
+
+    A spread of 0 would make old trades free, so use the month's median of real spreads, or for a
+    month with none the nearest later month's. 0 means leave the month alone.
+    """
+    meds = {}
+    for tag, df in raw_months:
+        s = df["spread"]
+        meds[tag] = int(s[s > 0].median()) if (s > 0).any() else 0
+    fills, later = {}, 0
+    for tag, df in reversed(raw_months):
+        if meds[tag]:
+            later = meds[tag]
+        has_zero = bool((df["spread"] == 0).any())
+        fills[tag] = (meds[tag] or later) if has_zero else 0
+    return fills
+
+
 def build_one(name, strict):
     raw = RAW / name
     out_dir = BUILD / name
@@ -156,11 +175,15 @@ def build_one(name, strict):
     months = []
 
     print(f"{name}: validate")
-    for f in files:
-        tag = f.stem.split("_")[-1]
-        df = read_candles(f)
+    raw_months = [(f.stem.split("_")[-1], read_candles(f)) for f in files]
+    fill = spread_fills(raw_months)
+    for tag, df in raw_months:
         total_errors += validate(df, tag, d1 == "utc")
         df = df.drop_duplicates("time").sort_values("time").reset_index(drop=True)
+        if fill[tag]:
+            zero = df["spread"] == 0
+            df.loc[zero, "spread"] = fill[tag]
+            print(f"  {tag}: spread 0 on {zero.sum()} bars -> {fill[tag]} points")
         out = out_dir / "M1" / f"{tag}.parquet"
         write_candles(df, out)
         timeframes["M1"].append(entry(out, df, out_dir))
