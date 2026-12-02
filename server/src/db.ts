@@ -133,6 +133,14 @@ const MIGRATIONS = [
   ALTER TABLE users ADD COLUMN password_hash TEXT;
   CREATE UNIQUE INDEX users_login_email ON users(login_email);
   `,
+  // open result per hour of a trade (JSON, engine/rpath.ts); null = not worked out yet
+  `
+  ALTER TABLE duel_decisions ADD COLUMN path TEXT;
+  `,
+  // the player's own reason for a round, only ever shown to them
+  `
+  ALTER TABLE duel_decisions ADD COLUMN note TEXT;
+  `,
 ]
 
 export function openDb(path: string): DatabaseSync {

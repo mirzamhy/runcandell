@@ -26,6 +26,7 @@ import {
   type Norm,
   type Outcome,
 } from '../../web/src/engine/duel.ts'
+import { rExtremes, rPath, type RPath } from '../../web/src/engine/rpath.ts'
 import type { Env } from './app.ts'
 import { HttpError, json } from './http.ts'
 import type { MarketData, MarketSource } from './market.ts'
@@ -73,6 +74,8 @@ interface DecisionRow {
   r: number | null
   order_type: string | null
   order_price: number | null
+  path: string | null
+  note: string | null
 }
 
 const pick = <T extends readonly unknown[]>(v: unknown, allowed: T, field: string): T[number] => {
@@ -119,10 +122,10 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     if (ps.length >= need && ps.every((p) => p.finished_at !== null)) db.prepare("UPDATE duels SET status = 'done' WHERE id = ?").run(d.id)
   }
 
-  const store = (d: DuelRow, userId: number, n: number, o: Outcome, timeout: boolean) => {
+  const store = (d: DuelRow, userId: number, n: number, o: Outcome, timeout: boolean, path: RPath = []) => {
     db.prepare(
-      'UPDATE duel_decisions SET submitted_at = ?, side = ?, sl = ?, tp = ?, entry = ?, exit = ?, exit_time = ?, reason = ?, r = ?, order_type = ?, order_price = ? WHERE duel_id = ? AND round_no = ? AND user_id = ?',
-    ).run(now(), o.side, o.sl, o.tp, o.entry, o.exit, o.exitTime, timeout ? 'timeout' : o.reason, o.r, o.type ?? null, o.price ?? null, d.id, n, userId)
+      'UPDATE duel_decisions SET submitted_at = ?, side = ?, sl = ?, tp = ?, entry = ?, exit = ?, exit_time = ?, reason = ?, r = ?, order_type = ?, order_price = ?, path = ? WHERE duel_id = ? AND round_no = ? AND user_id = ?',
+    ).run(now(), o.side, o.sl, o.tp, o.entry, o.exit, o.exitTime, timeout ? 'timeout' : o.reason, o.r, o.type ?? null, o.price ?? null, JSON.stringify(path), d.id, n, userId)
     if (n === d.rounds) {
       const total = decisions(d.id, userId).reduce((s, x) => s + (x.r ?? 0), 0)
       db.prepare('UPDATE duel_players SET finished_at = ?, total_r = ? WHERE duel_id = ? AND user_id = ?').run(now(), Math.round(total * 1000) / 1000, d.id, userId)
@@ -252,7 +255,13 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
           rounds: d.rounds,
           status: fresh.status,
           created_at: d.created_at,
+          analysisSec: d.analysis_sec,
+          pair: d.pair,
           nextRound: currentRound(d, user.id),
+          // your own result per round played so far
+          results: decisions(d.id, user.id)
+            .filter((x) => x.side !== null)
+            .map((x) => x.r ?? 0),
           players: ps.map((p) => ({
             nickname: p.nickname,
             finished: p.finished_at !== null,
@@ -367,6 +376,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     const { m1, cut, norm } = await cutContext(m, r)
 
     let outcome: Outcome
+    let path: RPath = []
     let timeout = false
     if (row.side !== null) outcome = rowOutcome(row)
     else {
@@ -383,9 +393,13 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
         const stop = minStop(m1.slice(0, floorIdx(m1, r.cut_time) + 1))
         const err = checkDecision(dec, cut, stop, (x) => (x * norm.k).toFixed(2))
         if (err) throw new HttpError(400, err)
-        outcome = runDecision(cut, await future(m, r, d.run_minutes), dec)
+        const run = await future(m, r, d.run_minutes)
+        outcome = runDecision(cut, run, dec)
+        path = rPath(outcome, run)
       }
-      store(d, user.id, n, outcome, timeout)
+      store(d, user.id, n, outcome, timeout, path)
+      const note = typeof b.note === 'string' ? b.note.trim().slice(0, 140) : ''
+      if (note) db.prepare('UPDATE duel_decisions SET note = ? WHERE duel_id = ? AND round_no = ? AND user_id = ?').run(note, d.id, n, user.id)
     }
 
     // only now: the candles after the cut, plus where each timeframe starts a new candle
@@ -439,8 +453,12 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
         const o = rowOutcome(x)
         // the fill time is not stored: replay the same decision on the same candles (deterministic)
         let entryTime: number | null = null
-        if ((o.side === 'buy' || o.side === 'sell') && x.reason !== 'timeout' && o.sl !== null)
-          entryTime = runDecision(cut, fut, { side: o.side, type: o.type ?? 'market', price: o.price ?? null, sl: o.sl, tp: o.tp }).entryTime ?? null
+        let ex = { best: 0, worst: 0 }
+        if ((o.side === 'buy' || o.side === 'sell') && x.reason !== 'timeout' && o.sl !== null) {
+          const again = runDecision(cut, fut, { side: o.side, type: o.type ?? 'market', price: o.price ?? null, sl: o.sl, tp: o.tp })
+          entryTime = again.entryTime ?? null
+          ex = rExtremes(rPath(again, fut))
+        }
         return {
           nickname: ps.find((p) => p.user_id === x.user_id)?.nickname ?? '?',
           me: x.user_id === user.id,
@@ -455,6 +473,8 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
           tp: o.tp,
           r: o.r,
           reason: x.reason,
+          note: x.user_id === user.id ? x.note : null,
+          ...ex,
         }
       })
     return c.json({
@@ -531,6 +551,56 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
   })
 
   /**
+   * Your last 30 finished duels with the open result of every trade hour by hour (R candles).
+   * `base` = total R of the finished duels before those. Paths are stored when a round is decided;
+   * rounds from before that column existed are worked out once and kept.
+   */
+  app.get('/api/insights/path', async (c) => {
+    const user = c.get('user')
+    const all = db
+      .prepare(
+        `SELECT d.*, p.total_r, p.finished_at FROM duels d JOIN duel_players p ON p.duel_id = d.id
+         WHERE p.user_id = ? AND d.status = 'done' ORDER BY p.finished_at DESC, d.id DESC`,
+      )
+      .all(user.id) as unknown as (DuelRow & { total_r: number | null; finished_at: number })[]
+    const total = all.reduce((s, d) => s + (d.total_r ?? 0), 0)
+    const duels = []
+    for (const d of all.slice(0, 30)) {
+      const rounds = []
+      for (const x of decisions(d.id, user.id)) {
+        if (x.side === null) continue
+        const r = roundOf(d.id, x.round_no)
+        let path: RPath = []
+        if (x.path !== null) path = JSON.parse(x.path) as RPath
+        else if (x.entry !== null) {
+          try {
+            const m = needMarket(r.symbol)
+            const { cut } = await cutContext(m, r)
+            const fut = await future(m, r, d.run_minutes)
+            const o = rowOutcome(x)
+            path = rPath(runDecision(cut, fut, { side: o.side, type: o.type ?? 'market', price: o.price ?? null, sl: o.sl, tp: o.tp }), fut)
+            db.prepare('UPDATE duel_decisions SET path = ? WHERE duel_id = ? AND round_no = ? AND user_id = ?').run(JSON.stringify(path), d.id, x.round_no, user.id)
+          } catch (e) {
+            // the candles of this round are not available right now
+            if (!(e instanceof HttpError)) throw e
+          }
+        }
+        // no path: one candle from 0 to the result
+        if (!path.length && x.entry !== null) {
+          const end = Math.round((x.r ?? 0) * 100)
+          path = [[0, Math.max(0, end), Math.min(0, end), end]]
+        }
+        rounds.push({ round: x.round_no, symbol: r.symbol, r: x.r ?? 0, reason: x.reason ?? 'skip', path })
+      }
+      const opp = players(d.id).find((p) => p.user_id !== user.id)
+      duels.push({ code: d.code, opponent: opp?.nickname ?? null, finishedAt: d.finished_at, rounds })
+    }
+    const sum = duels.reduce((s, d) => s + d.rounds.reduce((a, x) => a + x.r, 0), 0)
+    const r2 = (x: number) => Math.round(x * 100) / 100 || 0
+    return c.json({ total: r2(total), count: all.length, base: r2(total - sum), duels: duels.reverse() })
+  })
+
+  /**
    * Dashboard numbers. The weekly board counts only duels that are over (both players done),
    * so an opponent's hidden result never leaks through a total.
    */
@@ -551,6 +621,10 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     const trades = db
       .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(r > 0), 0) AS wins FROM duel_decisions WHERE user_id = ? AND side IN ('buy', 'sell')")
       .get(user.id) as { n: number; wins: number }
+    // when you decided a round; the browser turns these into days of your own clock
+    const practice = db
+      .prepare('SELECT submitted_at AS t FROM duel_decisions WHERE user_id = ? AND submitted_at >= ? ORDER BY submitted_at')
+      .all(user.id, now() - 90 * DAY) as { t: number }[]
     const rank = board.findIndex((x) => x.id === user.id)
     return c.json({
       me: {
@@ -562,6 +636,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
         weekR: rank >= 0 ? board[rank].total_r : null,
       },
       board: board.slice(0, 10).map((x, i) => ({ rank: i + 1, nickname: x.nickname, duels: x.duels, totalR: x.total_r, me: x.id === user.id })),
+      practice: practice.map((x) => x.t),
     })
   })
 }

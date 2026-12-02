@@ -187,11 +187,11 @@ test('review: real candles and trades, only after the duel is over', async () =>
   await b('POST', `/api/duels/${code}/join`)
   const s = (await a('POST', `/api/duels/${code}/rounds/1/start`)).body
   const entry = s.cut.close + s.cut.spread
-  await a('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'buy', sl: entry - s.minStop * 2, tp: entry + s.minStop * 4 })
+  await a('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'buy', sl: entry - s.minStop * 2, tp: entry + s.minStop * 4, note: `  ${'trend up '.repeat(30)}` })
   assert.equal((await a('GET', `/api/duels/${code}/rounds/1/review`)).status, 409, 'locked while bob still plays')
 
   await b('POST', `/api/duels/${code}/rounds/1/start`)
-  await b('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'skip' })
+  await b('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'skip', note: 'bob was unsure' })
   const detail = (await a('GET', `/api/duels/${code}`)).body
   const mine = detail.rounds[0].results.find((x: { nickname: string }) => x.nickname === 'alice')
   assert.ok(mine.entry > 1500, 'finished duel lists the real entry, not the disguised one')
@@ -205,6 +205,8 @@ test('review: real candles and trades, only after the duel is over', async () =>
   const t = rv.trades.find((x: { nickname: string }) => x.nickname === 'alice')
   assert.equal(t.me, true)
   assert.equal(t.entry, mine.entry)
+  assert.ok(t.note.startsWith('trend up') && t.note.length === 140, 'own note, trimmed and cut')
+  assert.ok(!JSON.stringify([rv, detail]).includes('unsure'), 'the note of the other player stays private')
   assert.equal(t.entryTime, rv.cutTime, 'market order opens at the cut')
   assert.ok(t.exitTime > rv.cutTime && t.exitTime <= rv.runEnd)
   assert.equal(rv.trades.find((x: { nickname: string }) => x.nickname === 'bob').side, 'skip')
@@ -238,4 +240,36 @@ test('insights: only your trades from finished duels, in real prices', async () 
   assert.ok(buy.entry > 1500, 'real price')
   assert.equal(buy.symbol, 'XAUUSD')
   assert.deepEqual((await b('GET', '/api/insights/duels')).body.trades, [], "bob sees none of alice's trades")
+})
+
+test('R history: hourly path of every trade, only from finished duels', async () => {
+  const { client } = setup()
+  const a = client()
+  const b = client()
+  await a('POST', '/api/auth/guest', { nickname: 'alice' })
+  await b('POST', '/api/auth/guest', { nickname: 'bob' })
+  const { code } = (await a('POST', '/api/duels', { mode: 'async', ...PARAMS, rounds: 1, runMinutes: 240 })).body
+  await b('POST', `/api/duels/${code}/join`)
+  const play = async (c: typeof a, side: string) => {
+    const s = (await c('POST', `/api/duels/${code}/rounds/1/start`)).body
+    const dir = side === 'buy' ? 1 : -1
+    return (await c('POST', `/api/duels/${code}/rounds/1/decide`, { side, sl: s.cut.close - dir * s.minStop * 4, tp: null })).body.outcome
+  }
+  const mine = await play(a, 'buy')
+  assert.deepEqual((await a('GET', '/api/insights/path')).body, { total: 0, count: 0, base: 0, duels: [] }, 'nothing before the opponent is done')
+  const open = (await a('GET', '/api/duels')).body.items[0]
+  assert.deepEqual(open.results, [mine.r])
+  assert.equal(open.players.find((p: { nickname: string }) => p.nickname === 'bob').totalR, null)
+  await play(b, 'sell')
+  const h = (await a('GET', '/api/insights/path')).body
+  assert.equal(h.count, 1)
+  assert.equal(h.total, mine.r)
+  assert.equal(h.duels[0].opponent, 'bob')
+  const path = h.duels[0].rounds[0].path as number[][]
+  assert.ok(path.length >= 1 && path.length <= 4)
+  assert.equal(path.at(-1)![3], Math.round(mine.r * 100), 'the last candle closes on the result')
+  for (const [o, hi, lo, c] of path) assert.ok(hi >= Math.max(o, c) && lo <= Math.min(o, c))
+  const rev = (await a('GET', `/api/duels/${code}/rounds/1/review`)).body.trades.find((t: { me: boolean }) => t.me)
+  assert.equal(rev.best, Math.max(0, ...path.map((x) => x[1])) / 100)
+  assert.equal((await a('GET', '/api/stats')).body.practice.length, 1)
 })

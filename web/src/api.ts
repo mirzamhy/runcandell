@@ -201,7 +201,7 @@ export interface DuelReview {
   from: number
   to: number
   bars: import('./types').Bar[]
-  trades: (Required<Omit<DuelTradeResult, 'type'>> & { type: 'market' | 'limit' | 'stop'; me: boolean; entryTime: number | null })[]
+  trades: (Required<Omit<DuelTradeResult, 'type'>> & { type: 'market' | 'limit' | 'stop'; me: boolean; note: string | null; entryTime: number | null; best: number; worst: number })[]
 }
 
 export interface DuelListItem {
@@ -210,7 +210,11 @@ export interface DuelListItem {
   rounds: number
   status: 'open' | 'done'
   created_at: number
+  analysisSec: number
+  pair: string
   nextRound: number | null
+  /** your own R per round played so far */
+  results: number[]
   players: DuelPlayer[]
 }
 
@@ -256,7 +260,7 @@ export const duelApi = {
   get: (code: string) => call<DuelDetail>('GET', `/duels/${encodeURIComponent(code)}`),
   join: (code: string) => call<{ ok: true }>('POST', `/duels/${encodeURIComponent(code)}/join`),
   start: (code: string, n: number) => call<Snapshot>('POST', `/duels/${encodeURIComponent(code)}/rounds/${n}/start`),
-  decide: (code: string, n: number, d: { side: 'buy' | 'sell' | 'skip'; type?: 'market' | 'limit' | 'stop'; price?: number | null; sl?: number | null; tp?: number | null }) =>
+  decide: (code: string, n: number, d: { side: 'buy' | 'sell' | 'skip'; type?: 'market' | 'limit' | 'stop'; price?: number | null; sl?: number | null; tp?: number | null; note?: string }) =>
     call<DecideResult>('POST', `/duels/${encodeURIComponent(code)}/rounds/${n}/decide`, d),
   review: (code: string, n: number, tf: ReviewTF) => call<DuelReview>('GET', `/duels/${encodeURIComponent(code)}/rounds/${n}/review?tf=${tf}`),
 }
@@ -264,8 +268,25 @@ export const duelApi = {
 export interface Stats {
   me: { totalR: number; duels: number; trades: number; winRate: number | null; rank: number | null; weekR: number | null }
   board: { rank: number; nickname: string; duels: number; totalR: number; me: boolean }[]
+  /** UTC seconds of every round you decided in the last 90 days */
+  practice: number[]
 }
 export const statsApi = { get: () => call<Stats>('GET', '/stats') }
 
 /** your trades from finished duels, real prices, for the strategy statistics */
 export const insightsApi = { duels: () => call<{ trades: import('./engine/insights').InsightTrade[] }>('GET', '/insights/duels') }
+
+/** your last 30 finished duels, oldest first, each trade as hourly OHLC in R x 100 */
+export interface RHistory {
+  total: number
+  count: number
+  /** total R before the first duel in the list */
+  base: number
+  duels: {
+    code: string
+    opponent: string | null
+    finishedAt: number
+    rounds: { round: number; symbol: string; r: number; reason: string; path: import('./engine/rpath').RPath }[]
+  }[]
+}
+export const rHistoryApi = { get: () => call<RHistory>('GET', '/insights/path') }
