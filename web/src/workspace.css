@@ -484,6 +484,8 @@ body.duel #mq5-btn { display: none; }
   .legend { flex-wrap: nowrap; gap: 0 8px; font-size: 11px; white-space: nowrap; }
   .legend > :first-child,
   .legend > :nth-child(n + 6) { display: none; }
+  /* the pane buttons need the room; the colours still tell the values apart */
+  .pane-chips .chip-vals .k { display: none; }
   body.duel .statusbar,
   .strip .pips,
   #duel-strip > div:nth-of-type(2) { display: none; }
