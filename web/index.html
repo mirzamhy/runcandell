@@ -3,14 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b0a1a" />
-    <title>duelcandle · Arena</title>
+    <meta name="theme-color" content="#08080b" />
+    <title>duelcandle</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 262'><path fill='%23ff2a2a' fill-rule='evenodd' d='M100 0L110 60L128 72L150 34L152 84L176 90L198 48L194 110L178 140L190 166L168 170L160 200L140 222L118 246L100 262L82 246L60 222L40 200L32 170L10 166L22 140L6 110L2 48L24 90L48 84L50 34L72 72L90 60Z M106 146L124 134L156 118L146 140L120 152Z M80 152L54 140L44 118L76 134L94 146Z'/></svg>" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet" />
   </head>
-  <body class="arena-page" data-view="loading">
+  <body data-view="loading">
+    <div class="sky" aria-hidden="true"><canvas id="stars"></canvas></div>
     <div class="veil" aria-hidden="true"></div>
     <canvas id="arena3d" class="arena-canvas" aria-hidden="true"></canvas>
 
@@ -24,27 +25,71 @@
     </div>
 
     <!-- ============ LANDING + SIGN UP ============ -->
-    <main class="view view-login">
-      <header class="topnav">
-        <a class="brand" href="/"><span class="logo"></span>duelcandle</a>
-        <nav>
-          <a href="#features">Features</a>
-          <a href="#how">How it works</a>
-          <a class="btn ghost sm" href="#join" data-pane="register">Sign up</a>
-        </nav>
-      </header>
+    <main class="view view-login" id="land">
+      <div class="w">
+        <header class="lh">
+          <a class="brand" href="/"><span class="logo"></span>duelcandle</a>
+          <nav aria-label="Landing"><a href="#features">Features</a><a href="#how">How a round works</a></nav>
+          <div class="two2"><a class="lbtn gh sm" href="#join" data-pane="login">Sign in</a><a class="lbtn sm" href="#join" data-pane="register">Create account</a></div>
+        </header>
 
-      <section class="landing-top">
-        <div class="hero">
-          <div class="mask-slot" id="slot-login"><span class="mask-fallback"></span></div>
-          <h1 class="arena">duelcandle</h1>
-          <p class="tagline">Learn to read charts by dueling. Real gold, forex, Nasdaq and Bitcoin chart slices, one decision, scored in R.</p>
-        </div>
+        <section class="hero">
+          <div>
+            <h1>One chart.<br />One decision.<br /><span class="grad">Scored in R.</span></h1>
+            <p>Read a real slice of gold, forex, Nasdaq or Bitcoin with the date and price hidden. Buy, sell or skip, then watch what happened next.</p>
+            <div class="cta"><a class="lbtn" href="#join" data-pane="register">Create account</a><a class="lbtn gh" href="/chart.html">Browse the chart</a></div>
+            <small>Free for learning. No real money, not investment advice.</small>
+          </div>
+          <div class="scene">
+            <div class="mask-slot" id="slot-login"><span class="mask-fallback"></span></div>
+            <img class="o1" src="/art/c1.webp" alt="" /><img class="o2" src="/art/c2.webp" alt="" /><img class="o3" src="/art/c3.webp" alt="" />
+            <section class="play3" aria-label="Try one round">
+              <header>Try one round<span id="pinfo"></span></header>
+              <div class="pc"><canvas id="pcv" role="img" aria-label="Candles of a hidden market, the price starts at 1000"></canvas></div>
+              <div id="pact" aria-live="polite"></div>
+            </section>
+          </div>
+        </section>
 
-        <section class="card" id="join">
-          <div class="tabs" role="tablist" id="auth-tabs" aria-label="Sign in or sign up">
-            <button type="button" role="tab" data-to="login" aria-selected="true">Sign in</button>
-            <button type="button" role="tab" data-to="register" aria-selected="false">Sign up</button>
+        <section class="mk5" aria-label="Markets">
+          <div><i><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#e3a526"/><path d="M11 12h10l2 5H9zM6.500 19h8l1.500 4.500H5zM17.500 19h8l1.500 4.500H16z" fill="#fff6dc"/></svg></i><b>XAUUSD</b><span data-since="XAUUSD"></span></div>
+          <div><i style="background: #2c56d8">&euro;</i><b>EURUSD</b><span data-since="EURUSD"></span></div>
+          <div><i style="background: #b3283a">&yen;</i><b>USDJPY</b><span data-since="USDJPY"></span></div>
+          <div><i style="background: #1c7d8c">100</i><b>US100</b><span data-since="US100"></span></div>
+          <div><i style="background: #b85c0a">&#8383;</i><b>BTCUSD</b><span data-since="BTCUSD"></span></div>
+        </section>
+
+        <section class="sec" id="features">
+          <h2>Duel a friend, or train alone until you can</h2>
+          <div class="fg">
+            <article class="ft big lit"><h3>Duel</h3><p>You and your opponent get the same chart slices. Nobody sees the other result until both are done.</p><img src="/art/fduel.webp" alt="" loading="lazy" /></article>
+            <article class="ft big"><h3>Chart and replay</h3><p>M1 to D1, indicators, drawing tools, and bar replay with paper trading. Candles ahead of the cursor stay hidden.</p><img src="/art/fchart.webp" alt="" loading="lazy" /></article>
+            <article class="ft"><h3>Share the win</h3><p>A result card with your R, the opponent and a background you pick.</p><img class="fshare" src="/art/fshare.webp" alt="Sample result card" loading="lazy" /></article>
+            <article class="ft"><h3>Journal</h3><p>Keep a trade with its chart screenshot and the reason you took it.</p><img src="/art/fjour.webp" alt="" loading="lazy" /></article>
+            <article class="ft"><h3>Leaderboard</h3><p>Total R from finished duels, last 7 days.</p><img src="/art/fboard.webp" alt="" loading="lazy" /></article>
+          </div>
+        </section>
+
+        <section class="sec" id="how">
+          <h2>A round, start to finish</h2>
+          <ol class="rd">
+            <li><b class="grad">3 min</b><h3>Read the slice</h3><p>Or 1 minute, or 10. Pair, date and real price are hidden.</p></li>
+            <li><b class="grad">1 order</b><h3>Decide</h3><p>Buy, sell or skip. Your stop loss sets what 1R is worth.</p></li>
+            <li><b class="grad">24 h</b><h3>Candles play out</h3><p>One market day runs in a few seconds, spread included.</p></li>
+            <li><b class="grad">&plusmn;R</b><h3>Get scored</h3><p>The market opens up after each round, the date once the duel is over.</p></li>
+          </ol>
+        </section>
+
+        <section class="join3" id="join">
+          <div>
+            <h2>Pick a name.<br />Enter the arena.</h2>
+            <p>Your nickname is all other players see. Email stays private.</p>
+            <div class="pair"><img src="/art/mask.webp" alt="" loading="lazy" /></div>
+          </div>
+          <div class="jf3">
+          <div class="tabs" role="tablist" id="auth-tabs" aria-label="Sign in or create an account">
+            <button type="button" role="tab" data-to="register" aria-selected="true">Create account</button>
+            <button type="button" role="tab" data-to="login" aria-selected="false">Sign in</button>
           </div>
           <div class="g-login" id="g-login" hidden>
             <div class="g-btn" id="g-btn"></div>
@@ -53,141 +98,65 @@
           <form id="login-form" class="stack">
             <label>Email or nickname<input name="login" autocomplete="username" spellcheck="false" autocapitalize="off" required /></label>
             <label class="pw">Password<input name="password" type="password" autocomplete="current-password" required /><button type="button" class="eye" aria-label="Show password" aria-pressed="false"></button></label>
-            <button class="btn primary" type="submit">Enter the arena</button>
+            <button class="lbtn" type="submit">Enter the arena</button>
             <p class="alt">Guest account without email? <button class="link" type="button" data-to="recover">Sign in with a recovery code</button></p>
           </form>
           <form id="register-form" class="stack" hidden>
             <label>Nickname<input name="nickname" autocomplete="nickname" placeholder="e.g. goldhunter" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" required /></label>
-            <small class="hint">Shown in the arena and on the leaderboard. 3–20 characters: letters, numbers, _</small>
+            <small class="hint">Shown in the arena and on the leaderboard. 3 to 20 characters: letters, numbers, _</small>
             <label>Email<input name="email" type="email" autocomplete="email" spellcheck="false" autocapitalize="off" required /></label>
             <label class="pw">Password<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="200" required /><button type="button" class="eye" aria-label="Show password" aria-pressed="false"></button></label>
             <small class="hint">At least 8 characters.</small>
-            <button class="btn primary" type="submit">Create account &amp; enter</button>
+            <button class="lbtn" type="submit">Create account</button>
             <p class="alt">Just looking? <button class="link" type="button" data-to="guest">Play as a guest</button></p>
           </form>
           <form id="guest-form" class="stack" hidden>
             <h2>Guest account</h2>
             <p>Just a nickname. You get a recovery code to sign in from other devices; you can add an email and password later.</p>
             <label>Nickname<input name="nickname" autocomplete="nickname" placeholder="e.g. goldhunter" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" required /></label>
-            <button class="btn primary" type="submit">Continue as guest</button>
-            <p class="alt"><button class="link" type="button" data-to="register">← Sign up with email</button></p>
+            <button class="lbtn" type="submit">Continue as guest</button>
+            <p class="alt"><button class="link" type="button" data-to="register">Sign up with email</button></p>
           </form>
           <form id="recover-form" class="stack" hidden>
             <h2>Recovery code</h2>
             <p>Paste the code you saved when you created your guest account.</p>
-            <label>Recovery code<input name="code" autocomplete="off" spellcheck="false" placeholder="rc-…" required /></label>
-            <button class="btn primary" type="submit">Sign in</button>
-            <p class="alt"><button class="link" type="button" data-to="login">← Sign in with email</button></p>
+            <label>Recovery code<input name="code" autocomplete="off" spellcheck="false" placeholder="rc-..." required /></label>
+            <button class="lbtn" type="submit">Sign in</button>
+            <p class="alt"><button class="link" type="button" data-to="login">Sign in with email</button></p>
           </form>
           <form id="gnick-form" class="stack" hidden>
             <h2>One more step</h2>
             <p>Pick an arena nickname. Your real name and Google email are never shown to other players.</p>
             <label>Nickname<input name="nickname" autocomplete="nickname" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" required /></label>
-            <small class="hint">3–20 characters: letters, numbers, _</small>
-            <button class="btn primary" type="submit">Enter the arena</button>
+            <small class="hint">3 to 20 characters: letters, numbers, _</small>
+            <button class="lbtn" type="submit">Enter the arena</button>
             <p class="alt"><button class="link" type="button" data-to="login">Cancel</button></p>
           </form>
           <div id="code-box" class="stack" hidden>
             <h2>Save this code</h2>
-            <p>It signs you in from other devices. It is shown only once.</p>
+            <p>It signs you in from other devices. You see it only once.</p>
             <code class="code" id="code-value"></code>
-            <button class="btn ghost" type="button" id="code-copy">Copy code</button>
+            <button class="lbtn gh" type="button" id="code-copy">Copy code</button>
             <div class="g-link" id="g-link-box" hidden>
               <p class="or">or skip the code</p>
               <p>Link your Google account: on other devices just sign in with Google.</p>
               <div class="g-btn" id="g-link"></div>
             </div>
-            <button class="btn primary" type="button" id="code-done">Saved it, let me in</button>
+            <button class="lbtn" type="button" id="code-done">Saved it, let me in</button>
           </div>
           <p class="err" id="login-err" role="alert" hidden></p>
-          <a class="skip" href="/chart.html">Browse the chart without an account</a>
+          </div>
         </section>
-      </section>
 
-      <section class="sect" id="features">
-        <p class="eyebrow">Features</p>
-        <h2>One arena, many ways to practise</h2>
-        <div class="feats">
-          <article class="feat hot"><svg viewBox="0 0 24 24"><path d="M4 20 14 10M10 4l6 6M20 20 10 10M14 4 8 10" /></svg><h3>Duel</h3><p>Chart slices with the date and real price hidden. Buy, sell or skip before time runs out. Challenge a friend with a code or practise solo.</p></article>
-          <article class="feat"><svg viewBox="0 0 24 24"><path d="M6 4v16M6 8H4v6h2M12 6v14M12 9h2v5h-2M18 3v15M18 6h2v7h-2" /></svg><h3>Chart &amp; replay</h3><p>M1 to D1 charts, indicators, drawing tools and bar replay with paper trading.</p></article>
-          <article class="feat"><svg viewBox="0 0 24 24"><path d="M3 16h18M5 13l3-4 3 2 4-6" /></svg><h3>Backtest &amp; journal</h3><p>Test automated strategies on 5 years of data and keep trades in a journal with screenshots.</p></article>
-          <article class="feat"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4" /></svg><h3>Leaderboard</h3><p>Total R from the last 7 days of duels. Your opponent’s result opens only once the duel is over.</p></article>
-          <article class="feat locked"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg><h3>Lessons</h3><p>Learning modules from the basics. Coming soon.</p></article>
-        </div>
-      </section>
-
-      <section class="sect" id="how">
-        <p class="eyebrow">How it works</p>
-        <h2>Three steps to the arena</h2>
-        <ol class="steps">
-          <li><b>1</b><h3>Create an account</h3><p>Sign up with Google or email and pick an arena nickname.</p></li>
-          <li><b>2</b><h3>Start a duel</h3><p>Read the chart slice, set SL and TP, lock in your decision.</p></li>
-          <li><b>3</b><h3>See the result</h3><p>The chart plays on, your R score comes out, you climb the ranks.</p></li>
-        </ol>
-        <a class="btn primary" href="#join" data-pane="register">Create an account</a>
-      </section>
-
-      <footer class="foot">duelcandle · market data from MT5 · free for learning, not investment advice</footer>
+        <footer class="lf">duelcandle. Market data from MT5. Free for learning, not investment advice.</footer>
+      </div>
     </main>
 
     <!-- ============ DASHBOARD ============ -->
-    <main class="view view-dash shell">
-      <aside class="side">
-        <a class="brand" href="/"><span class="logo"></span>duelcandle</a>
-        <nav class="navs">
-          <a class="nav on" href="/duel.html"><svg viewBox="0 0 24 24"><path d="M4 20 14 10M10 4l6 6M20 20 10 10M14 4 8 10" /></svg><span>Duel</span></a>
-          <a class="nav" href="/chart.html"><svg viewBox="0 0 24 24"><path d="M6 4v16M6 8H4v6h2M12 6v14M12 9h2v5h-2M18 3v15M18 6h2v7h-2" /></svg><span>Chart</span></a>
-          <a class="nav" href="#board"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4" /></svg><span>Leaderboard</span></a>
-          <span class="nav locked" aria-disabled="true" title="Coming soon"><svg viewBox="0 0 24 24"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z" /></svg><span>Lessons</span><svg class="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg></span>
-        </nav>
-        <div class="me">
-          <span class="avatar"></span>
-          <div><b id="me-name"></b><span id="me-rank">Guest</span></div>
-          <button class="logout" id="logout" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" /></svg></button>
-        </div>
-      </aside>
-
-      <section class="dmain">
-        <header class="dhero">
-          <div>
-            <p class="kicker" id="greet">Welcome</p>
-            <h1>Candle Duel</h1>
-            <p>Real chart slices, limited analysis time, one decision. Challenge a friend with a code or practise alone.</p>
-            <div class="acts">
-              <a class="btn primary" href="/duel.html">Start a duel</a>
-              <form class="join" id="join-form">
-                <input name="code" placeholder="Duel code" maxlength="8" autocomplete="off" spellcheck="false" aria-label="Duel code" required />
-                <button class="btn ghost" type="submit">Join</button>
-              </form>
-            </div>
-          </div>
-          <div class="mask-slot" id="slot-dash"><span class="mask-fallback"></span></div>
-        </header>
-
-        <div class="tiles">
-          <a class="tile duel" href="/duel.html"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20 14 10M10 4l6 6M20 20 10 10M14 4 8 10" /></svg><b>Duel</b><span>Solo or async 1 vs 1</span></a>
-          <a class="tile" href="/chart.html"><svg class="ic" viewBox="0 0 24 24"><path d="M6 4v16M6 8H4v6h2M12 6v14M12 9h2v5h-2M18 3v15M18 6h2v7h-2" /></svg><b>Chart</b><span>Replay, paper trading, backtest, journal</span></a>
-          <a class="tile" href="#board"><svg class="ic" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4" /></svg><b>Leaderboard</b><span>Total R, last 7 days</span></a>
-          <span class="tile locked" aria-disabled="true"><svg class="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg><svg class="ic" viewBox="0 0 24 24"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z" /></svg><b>Lessons</b><span>Locked · coming soon</span></span>
-        </div>
-
-        <section class="panel" id="active" hidden>
-          <h3>Unfinished duels</h3>
-          <ul class="active-list" id="active-list"></ul>
-        </section>
-
-        <div class="row">
-          <section class="panel">
-            <h3>Your record</h3>
-            <div class="stats" id="stats"></div>
-          </section>
-          <section class="panel" id="board">
-            <h3>7-day leaderboard</h3>
-            <ol class="lb" id="lb"></ol>
-          </section>
-        </div>
-      </section>
-    </main>
+    <div class="view view-dash">
+      <header id="appbar"></header>
+      <main class="page amb" id="dash"></main>
+    </div>
 
     <script type="module" src="/src/home/main.ts"></script>
   </body>

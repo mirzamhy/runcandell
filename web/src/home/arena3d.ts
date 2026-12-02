@@ -1,80 +1,41 @@
 /**
- * Arena backdrop: the 3D warrior mask in front of a flame shader, with rising embers.
+ * The 3D mask of the landing page and the intro, with the same material and light as /art/mask.webp
+ * (docs/ui/render/render.html).
  * The mask follows a DOM "slot" element so the HTML layout decides where it sits.
  */
 import {
   ACESFilmicToneMapping,
-  AdditiveBlending,
-  AmbientLight,
-  BufferAttribute,
-  BufferGeometry,
-  CanvasTexture,
   DirectionalLight,
   ExtrudeGeometry,
   Group,
   MathUtils,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  MeshPhysicalMaterial,
   Path,
+  PMREMGenerator,
   PerspectiveCamera,
   PlaneGeometry,
-  PointLight,
-  Points,
-  PointsMaterial,
   Scene,
-  ShaderMaterial,
   Shape,
-  Sprite,
-  SpriteMaterial,
   Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { EYE_L, EYE_R, MASK_H, MASK_W, OUTLINE } from './mask'
 
-const FLAME_FRAG = /* glsl */ `uniform float t; uniform float grow; varying vec2 vUv;
-float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
-  return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
-float fbm(vec2 p){ float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a*n(p); p *= 2.03; a *= .5; } return v; }
-void main(){
-  vec2 uv = vUv; vec2 p = uv * vec2(3.2, 3.6); p.y -= t * 1.3;
-  float q = fbm(p + fbm(p * 1.7 + t * .2));
-  float body = 1. - length((uv - vec2(.5, .4)) * vec2(1.9, 1.15));
-  float f = clamp(body * 1.5 + q * 1.15 - .72 - uv.y * .18 - (1. - grow) * .9, 0., 1.);
-  vec3 c = mix(vec3(.13, .04, .38), vec3(.52, .18, 1.), smoothstep(.05, .5, f));
-  c = mix(c, vec3(.93, .78, 1.), smoothstep(.68, 1., f));
-  f *= grow; // grow = 0: no fire at all, not even the brightest noise peaks
-  f *= smoothstep(.0, .28, uv.y) * smoothstep(1., .66, uv.y); // soft edges, no hard cut at the plane border
-  gl_FragColor = vec4(c * f * 1.5, f);
-}`
-
-function glowTex(inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255,0)') {
-  const c = document.createElement('canvas')
-  c.width = c.height = 64
-  const g = c.getContext('2d')!
-  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32)
-  r.addColorStop(0, inner)
-  r.addColorStop(1, outer)
-  g.fillStyle = r
-  g.fillRect(0, 0, 64, 64)
-  return new CanvasTexture(c)
-}
-
-const additive = { transparent: true, depthWrite: false, blending: AdditiveBlending } as const
-const EMBERS = 220
+/** resting pose, same angles as the render */
+const REST = { x: 0.06, y: -0.32, z: 0.03 }
+const ENV = 0.32
+const GLOW = 0.16
 
 export class Arena3D {
   private renderer: WebGLRenderer
   private scene = new Scene()
   private camera = new PerspectiveCamera(35, 1, 0.1, 100)
   private mask = new Group()
-  private maskMat: MeshStandardMaterial
-  private flameMat: ShaderMaterial
-  private emberPos = new Float32Array(EMBERS * 3)
-  private emberVel = new Float32Array(EMBERS)
-  private emberGeo = new BufferGeometry()
+  private maskMat = new MeshPhysicalMaterial({ color: 0xd01528, emissive: 0xff1a10, emissiveIntensity: GLOW, roughness: 0.24, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.12 })
   private target = { pos: new Vector3(), scale: 1 }
   private slot: HTMLElement | null = null
   private mouse = { x: 0, y: 0 }
@@ -85,11 +46,10 @@ export class Arena3D {
   private revealMs = 0
   /** no tilt / bob / mouse follow */
   private still = false
-  private fades: { m: { opacity: number }; base: number; early?: boolean }[] = []
+  private eyes: MeshBasicMaterial[] = []
   private lights: { l: { intensity: number }; base: number }[] = []
   private smooth = false
   private raf = 0
-  private last = 0
   private reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(canvas: HTMLCanvasElement) {
@@ -97,13 +57,9 @@ export class Arena3D {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.camera.position.set(0, 0, 9)
-    this.maskMat = new MeshStandardMaterial({ color: 0x8a0410, emissive: 0xff1a10, emissiveIntensity: 0.35, roughness: 0.32, metalness: 0.55 })
-    this.flameMat = new ShaderMaterial({
-      uniforms: { t: { value: 0 }, grow: { value: 1 } },
-      ...additive,
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: FLAME_FRAG,
-    })
+    const pmrem = new PMREMGenerator(this.renderer)
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    pmrem.dispose()
     this.build()
     addEventListener('resize', this.onResize)
     addEventListener('scroll', this.place, { passive: true })
@@ -131,68 +87,27 @@ export class Arena3D {
     geo.computeVertexNormals()
     this.mask.add(new Mesh(geo, this.maskMat))
 
-    // glowing eyes: bright backing seen through the holes + red halo in front
-    const eyeGlow = glowTex('rgba(255,80,60,1)', 'rgba(255,0,0,0)')
-    const white = glowTex()
+    // flat white behind the eye holes
     for (const sx of [-1, 1]) {
-      const back = new Mesh(new PlaneGeometry(0.34, 0.2), new MeshBasicMaterial({ color: 0xfff1ee, transparent: true }))
-      this.fades.push({ m: back.material, base: 1, early: true })
-      back.position.set(sx * 0.23, -0.03, -0.06)
+      const back = new Mesh(new PlaneGeometry(0.46, 0.26), new MeshBasicMaterial({ color: 0xfff4f0, transparent: true, toneMapped: false }))
+      back.position.set(sx * 0.25, -0.03, -0.02)
       back.rotation.y = sx * 0.35
+      this.eyes.push(back.material)
       this.mask.add(back)
-      const halo = new Sprite(new SpriteMaterial({ map: eyeGlow, ...additive }))
-      this.fades.push({ m: halo.material, base: 1, early: true })
-      halo.position.set(sx * 0.3, -0.06, 0.25)
-      halo.scale.set(0.9, 0.55, 1)
-      this.mask.add(halo)
-      const core = new Sprite(new SpriteMaterial({ map: white, ...additive, opacity: 0.8 }))
-      this.fades.push({ m: core.material, base: 0.8, early: true })
-      core.position.set(sx * 0.3, -0.06, 0.26)
-      core.scale.set(0.32, 0.16, 1)
-      this.mask.add(core)
     }
-
-    const flame = new Mesh(new PlaneGeometry(4, 4.8), this.flameMat)
-    flame.position.set(0, 0.7, -0.6)
-    this.mask.add(flame)
-
-    for (let i = 0; i < EMBERS; i++) this.resetEmber(i, (Math.random() - 0.5) * 4)
-    this.emberGeo.setAttribute('position', new BufferAttribute(this.emberPos, 3))
-    const emberMat = new PointsMaterial({ size: 0.05, map: glowTex('rgba(214,170,255,1)', 'rgba(120,40,255,0)'), ...additive })
-    this.fades.push({ m: emberMat, base: 1 })
-    this.mask.add(new Points(this.emberGeo, emberMat))
-
-    const haze = new Sprite(new SpriteMaterial({ map: glowTex('rgba(124,77,255,.5)', 'rgba(53,54,156,0)'), ...additive }))
-    haze.position.z = -1.4
-    haze.scale.set(7, 7, 1)
-    this.fades.push({ m: haze.material, base: 1 })
-    this.mask.add(haze)
     this.scene.add(this.mask)
 
-    const amb = new AmbientLight(0x3b3664, 1.2)
-    this.scene.add(amb)
-    const key = new PointLight(0xff3a2a, 30, 12)
-    key.position.set(0, -1.2, 3)
-    const rim = new DirectionalLight(0x405ffa, 4)
-    rim.position.set(-3, 2, -3)
-    const rim2 = new DirectionalLight(0x09bbc8, 1.5)
-    rim2.position.set(3, 1, -2)
-    const top = new DirectionalLight(0xffffff, 0.8)
-    top.position.set(1, 3, 4)
-    // purple fire light licking the sides of the mask
-    const fireL = new PointLight(0x8a4dff, 14, 8)
-    fireL.position.set(-1.6, 0.6, 1.2)
-    const fireR = new PointLight(0x8a4dff, 14, 8)
-    fireR.position.set(1.6, 0.6, 1.2)
-    this.scene.add(key, rim, rim2, top, fireL, fireR)
-    for (const l of [amb, key, rim, rim2, top, fireL, fireR]) this.lights.push({ l, base: l.intensity })
-  }
-
-  private resetEmber(i: number, y?: number) {
-    this.emberPos[i * 3] = (Math.random() - 0.5) * 3.2
-    this.emberPos[i * 3 + 1] = y ?? -1.6 + Math.random() * 0.6
-    this.emberPos[i * 3 + 2] = (Math.random() - 0.5) * 1.5
-    this.emberVel[i] = 0.25 + Math.random() * 0.7
+    const light = (color: number, intensity: number, x: number, y: number, z: number) => {
+      const l = new DirectionalLight(color, intensity)
+      l.position.set(x, y, z)
+      this.scene.add(l)
+      this.lights.push({ l, base: intensity })
+    }
+    light(0xffffff, 1.5, 2.5, 4, 3)
+    light(0x8a5cff, 9, -4, 2, -2)
+    light(0x5f7bff, 7, 4, 1, -2)
+    light(0x8a4dff, 1.1, -2, -3, 2)
+    this.applyReveal()
   }
 
   /** Put the mask over this element (null hides it). Jumps there without easing. */
@@ -229,9 +144,10 @@ export class Arena3D {
     const r = this.reveal
     const body = Math.max(0, (r - 0.25) / 0.75) // eyes light up first, then the rest
     const eyes = Math.min(1, r * 2.5)
-    for (const f of this.fades) f.m.opacity = f.base * (f.early ? eyes : body)
+    for (const m of this.eyes) m.opacity = eyes
     for (const x of this.lights) x.l.intensity = x.base * body
-    this.flameMat.uniforms.grow.value = body
+    this.scene.environmentIntensity = ENV * body
+    this.maskMat.emissiveIntensity = GLOW * body
   }
 
   private place = () => {
@@ -267,7 +183,6 @@ export class Arena3D {
 
   start() {
     if (this.raf || this.reduced) return this.frame(performance.now())
-    this.last = performance.now()
     const loop = (now: number) => {
       this.frame(now)
       this.raf = requestAnimationFrame(loop)
@@ -281,8 +196,6 @@ export class Arena3D {
   }
 
   private frame(now: number) {
-    const dt = Math.min(0.05, (now - this.last) / 1000)
-    this.last = now
     const t = now / 1000
     const m = this.mask
     if (this.revealMs && this.reveal !== this.revealTarget) {
@@ -295,26 +208,14 @@ export class Arena3D {
     m.position.lerp(this.target.pos, ease)
     const s = MathUtils.lerp(m.scale.x, this.target.scale, ease)
     m.scale.setScalar(s)
-    const lit = Math.max(0, (this.reveal - 0.25) / 0.75)
-    if (this.still || this.reduced) {
-      m.rotation.y = MathUtils.lerp(m.rotation.y, 0, 0.06)
-      m.rotation.x = MathUtils.lerp(m.rotation.x, 0, 0.06)
-      this.maskMat.emissiveIntensity = 0.32 * lit
-    } else {
-      m.rotation.y = MathUtils.lerp(m.rotation.y, this.mouse.x * 0.7 + Math.sin(t * 0.5) * 0.08, 0.06)
-      m.rotation.x = MathUtils.lerp(m.rotation.x, this.mouse.y * 0.4, 0.06)
-      m.position.y += Math.sin(t * 1.2) * 0.03 * s
-      this.maskMat.emissiveIntensity = (0.3 + Math.sin(t * 3) * 0.06 + Math.sin(t * 7.3) * 0.03) * lit
-    }
-    if (!this.reduced) {
-      for (let i = 0; i < EMBERS; i++) {
-        this.emberPos[i * 3 + 1] += this.emberVel[i] * dt
-        this.emberPos[i * 3] += Math.sin(t + i) * dt * 0.1
-        if (this.emberPos[i * 3 + 1] > 2.4) this.resetEmber(i)
-      }
-      this.emberGeo.attributes.position.needsUpdate = true
-    }
-    this.flameMat.uniforms.t.value = t
+    // the intro needs it facing front, so its eyes meet the HTML eyes
+    const front = this.still && !this.reduced
+    const move = front || this.reduced ? 0 : 1
+    // off centre the perspective shows its side: the atan2 turns it back, so the pose matches the render
+    const turn = this.reduced ? 1 : 0.06
+    m.rotation.x = MathUtils.lerp(m.rotation.x, front ? 0 : REST.x + Math.atan2(m.position.y, this.camera.position.z) + move * this.mouse.y * 0.3, turn)
+    m.rotation.y = MathUtils.lerp(m.rotation.y, front ? 0 : REST.y - Math.atan2(m.position.x, this.camera.position.z) + move * (this.mouse.x * 0.5 + Math.sin(t * 0.5) * 0.05), turn)
+    m.rotation.z = MathUtils.lerp(m.rotation.z, front ? 0 : REST.z, turn)
     this.renderer.render(this.scene, this.camera)
   }
 }

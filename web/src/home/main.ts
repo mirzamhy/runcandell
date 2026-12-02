@@ -1,11 +1,12 @@
-/** Arena home: guest login, then the dashboard (duel, chart, leaderboard). */
-import { ApiError, api, duelApi, statsApi, type DuelListItem, type Stats, type User } from '../api'
+/** Home: intro, landing with sign-up, then the dashboard (dash.ts). */
+import { ApiError, api, type User } from '../api'
 import type { Arena3D } from './arena3d'
 import { mountLogos } from '../shared/brand'
 import { mountGoogleButton } from '../shared/google'
-import { EYES_SIGIL, maskEyesSvg, maskSvg } from './mask'
+import { appBar } from '../shared/page'
+import { maskEyesSvg } from './mask'
 import '../shared/theme.css'
-import '../shared/shell.css'
+import '../shared/app.css'
 import './home.css'
 
 // old share links pointed at "/?duel=CODE": duels have their own page now
@@ -13,40 +14,43 @@ const params = new URLSearchParams(location.search)
 if (params.get('duel')) location.replace(`/duel.html?code=${encodeURIComponent(params.get('duel')!)}`)
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-const fmtR = (r: number) => `${r > 0 ? '+' : ''}${r.toFixed(1)}R`
-const tone = (r: number) => (r > 0 ? 'pos' : r < 0 ? 'neg' : '')
 
 mountLogos()
-for (const el of document.querySelectorAll('.mask-fallback')) el.innerHTML = maskSvg()
-for (const el of document.querySelectorAll('.avatar')) el.innerHTML = EYES_SIGIL
 $('intro-eyes').innerHTML = maskEyesSvg()
 
-// three.js is the bulk of this page: load it after the UI is up
+// three.js is the bulk of this page: visitors only, after the UI is up
 let slot: HTMLElement | null = null
-const arenaReady: Promise<Arena3D | null> = import('./arena3d')
-  .then(({ Arena3D }) => {
-    const a = new Arena3D($<HTMLCanvasElement>('arena3d'))
-    a.follow(slot)
-    a.start()
-    return a
-  })
-  .catch(() => {
-    document.body.classList.add('no-gl') // no WebGL: flat SVG mask instead
-    return null
-  })
 let arena: Arena3D | null = null
-void arenaReady.then((a) => (arena = a))
-
-type View = 'login' | 'dash'
-function show(view: View, glide = false) {
-  document.body.dataset.view = view
-  scrollTo(0, 0)
-  slot = $(view === 'login' ? 'slot-login' : 'slot-dash')
-  arena?.follow(slot, glide)
+let arenaReady: Promise<Arena3D | null> | null = null
+function loadArena() {
+  return (arenaReady ??= import('./arena3d')
+    .then(({ Arena3D }) => {
+      arena = new Arena3D($<HTMLCanvasElement>('arena3d'))
+      arena.follow(slot)
+      arena.start()
+      return arena
+    })
+    .catch(() => {
+      document.body.classList.add('no-gl') // no WebGL: the rendered mask instead
+      return null
+    }))
 }
 
-// ---------- intro: dark, eyes open and blink, WELCOME, the mask rises in purple fire ----------
+let landing = false
+function showLanding(glide = false) {
+  document.body.dataset.view = 'login'
+  slot = $('slot-login')
+  void loadArena()
+  arena?.follow(slot, glide)
+  if (!landing) void import('./landing').then((m) => m.startLanding())
+  landing = true
+  // links such as /#join come from other pages, while the landing was still hidden
+  const target = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null
+  if (target) target.scrollIntoView({ behavior: 'instant' as ScrollBehavior })
+  else scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+}
+
+// ---------- intro: dark, eyes open and blink, WELCOME, the mask comes out of the dark ----------
 
 const INTRO_KEY = 'rc.intro'
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -81,7 +85,7 @@ async function playIntro() {
   intro.hidden = false
   document.body.dataset.view = 'login' // laid out (invisible) so the mask can glide to its slot later
   slot = $('intro-slot')
-  void arenaReady.then((a) => {
+  void loadArena().then((a) => {
     a?.setStill(true)
     a?.setReveal(0)
     a?.follow(slot)
@@ -97,11 +101,11 @@ async function playIntro() {
   if (!skipped) {
     welcome.classList.add('out')
     arenaTitle.classList.add('out')
-    // the 3D mask comes out of the dark around the eyes, still, in purple fire
-    const a = await Promise.race([arenaReady, finished.then(() => null)])
+    // the 3D mask comes out of the dark around the eyes, still
+    const a = await Promise.race([loadArena(), finished.then(() => null)])
     a?.setReveal(1, 2200)
     await step(400)
-    eyes.classList.add('heat') // blue glow turns into the mask's red eye glow
+    eyes.classList.add('heat') // the blue glow fades away
     await step(700) // the 3D eyes are lit by now: hand over
     eyes.classList.add('out')
     await step(1900)
@@ -118,13 +122,14 @@ async function playIntro() {
   if (skipped) a?.setReveal(1, 600)
   body.classList.remove('intro')
   intro.hidden = true
-  show('login', !!a)
+  showLanding(!!a)
   setTimeout(() => arena?.setStill(false), 1800)
 }
 
 function enterLanding() {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (reduced || (introSeen() && !params.has('intro'))) return show('login')
+  // someone sent here to sign in goes straight to the form
+  if (reduced || location.hash || (introSeen() && !params.has('intro'))) return showLanding()
   void playIntro()
 }
 
@@ -160,7 +165,7 @@ function loginPane(p: Pane, focus = true) {
 for (const b of document.querySelectorAll<HTMLButtonElement>('#join [data-to]')) b.addEventListener('click', () => loginPane(b.dataset.to as Pane))
 for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-pane]')) a.addEventListener('click', () => loginPane(a.dataset.pane as Pane, false))
 
-// returning visitors see "Masuk" first, new ones "Daftar"
+// returning visitors see "Sign in" first, new ones "Create account"
 const knownDevice = () => {
   try {
     return localStorage.getItem(HAS_ACCOUNT) === '1'
@@ -277,54 +282,11 @@ function resetLogin() {
 
 // ---------- dashboard ----------
 
-$('logout').addEventListener('click', () => {
-  void api.logout().finally(() => {
-    resetLogin()
-    arena?.setStill(false)
-    show('login')
-  })
-})
-
-const joinForm = $<HTMLFormElement>('join-form')
-joinForm.addEventListener('submit', (e) => {
-  e.preventDefault()
-  const code = (joinForm.elements.namedItem('code') as HTMLInputElement).value.trim().toUpperCase()
-  if (code) location.href = `/duel.html?code=${encodeURIComponent(code)}`
-})
-
-function renderStats(s: Stats | null) {
-  const m = s?.me
-  const cell = (v: string, label: string, cls = '') => `<div class="stat"><b class="${cls}">${v}</b><span>${label}</span></div>`
-  $('stats').innerHTML = m
-    ? cell(fmtR(m.totalR), 'Total R, all duels', tone(m.totalR)) +
-      cell(m.winRate === null ? '–' : `${Math.round(m.winRate * 100)}%`, `Win rate (${m.trades} trades)`) +
-      cell(String(m.duels), 'Duels finished') +
-      cell(m.rank ? `#${m.rank}` : '–', '7-day rank')
-    : '<p class="empty">Stats could not be loaded.</p>'
-  $('me-rank').textContent = m?.rank ? `Rank #${m.rank}` : 'Guest'
-  const board = s?.board ?? []
-  $('lb').innerHTML = board.length
-    ? board
-        .map(
-          (x) =>
-            `<li class="${x.me ? 'me' : ''}"><span>${x.rank}</span><span>${esc(x.nickname)}</span><span class="n">${x.duels} ${x.duels === 1 ? 'duel' : 'duels'}</span><span class="r ${tone(x.totalR)}">${fmtR(x.totalR)}</span></li>`,
-        )
-        .join('') +
-      (m?.rank && m.rank > 10 && m.weekR !== null
-        ? `<li class="me"><span>${m.rank}</span><span>${esc($('me-name').textContent ?? '')}</span><span class="n"></span><span class="r ${tone(m.weekR)}">${fmtR(m.weekR)}</span></li>`
-        : '')
-    : '<li class="empty">No finished duels this week yet. Be the first.</li>'
-}
-
-function renderActive(items: DuelListItem[]) {
-  const open = items.filter((d) => d.nextRound !== null).slice(0, 5)
-  $('active').hidden = !open.length
-  $('active-list').innerHTML = open
-    .map((d) => {
-      const vs = d.mode === 'solo' ? 'Solo' : d.players.length < 2 ? 'Waiting for an opponent' : `vs ${esc(d.players.map((p) => p.nickname).join(' / '))}`
-      return `<li><a href="/duel.html?code=${d.code}"><span><b>${d.code}</b> · ${vs}</span><span class="meta">Round ${d.nextRound}/${d.rounds} · continue</span></a></li>`
-    })
-    .join('')
+function signedOut() {
+  resetLogin()
+  history.replaceState(null, '', location.pathname)
+  arena?.setStill(false)
+  showLanding()
 }
 
 async function enter(user: User) {
@@ -340,19 +302,22 @@ async function enter(user: User) {
     location.href = next
     return
   }
-  $('me-name').textContent = user.nickname
-  $('greet').textContent = `Welcome, ${user.nickname}`
-  show('dash')
-  const [stats, list] = await Promise.allSettled([statsApi.get(), duelApi.list()])
-  renderStats(stats.status === 'fulfilled' ? stats.value : null)
-  renderActive(list.status === 'fulfilled' ? list.value.items : [])
+  arena?.follow(null)
+  arena?.stop()
+  const { renderDash } = await import('./dash')
+  document.body.dataset.view = 'dash'
+  scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+  appBar($('appbar'), 'home', user, signedOut)
+  renderDash($('dash'), user)
 }
 
 async function boot() {
+  let user: User
   try {
-    await enter((await api.me()).user)
+    user = (await api.me()).user
   } catch {
-    enterLanding() // 401, or the account server is down: the landing still lets you skip to the chart
+    return enterLanding() // 401, or the account server is down: the landing still lets you skip to the chart
   }
+  await enter(user)
 }
 void boot()
