@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>duelcandle · UI v2 Specimen (Dev)</title>
+    <meta name="theme-color" content="#08080b" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/shared/theme.css" />
+    <link rel="stylesheet" href="/src/shared/ui.css" />
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--s0); color: var(--t1); font: 400 var(--fs-3)/var(--lh-3) var(--font); padding: var(--sp-5); }
+      .wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: var(--sp-5); }
+      .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+      .head h1 { margin: 0; font: 700 var(--fs-7)/var(--lh-7) var(--font-display); }
+      .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-4); }
+      .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+      .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: var(--sp-2); }
+      .sw { padding: var(--sp-2); border-radius: var(--r2); border: 1px solid var(--line); background: var(--s1); display: grid; gap: 6px; }
+      .sw i { display: block; height: 28px; border-radius: var(--r1); border: 1px solid rgba(255, 255, 255, 0.08); }
+      .sw span { font-size: var(--fs-1); color: var(--t2); }
+      .type-list { display: grid; gap: var(--sp-2); }
+      .type-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+      .wide { font-variation-settings: var(--font-wide); font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="head">
+        <h1>UI v2 Components</h1>
+        <span class="ui-tag is-warn">Dev specimen only</span>
+      </header>
+
+      <section class="ui-card">
+        <header class="ui-card-head">
+          <h2>Color tokens</h2>
+        </header>
+        <div class="ui-card-body swatches">
+          <div class="sw"><i style="background: var(--s0)"></i><span>--s0 #08080b</span></div>
+          <div class="sw"><i style="background: var(--s1)"></i><span>--s1 #121218</span></div>
+          <div class="sw"><i style="background: var(--s2)"></i><span>--s2 #1b1b24</span></div>
+          <div class="sw"><i style="background: var(--s3)"></i><span>--s3 #252530</span></div>
+          <div class="sw"><i style="background: var(--line)"></i><span>--line #272731</span></div>
+          <div class="sw"><i style="background: var(--line-strong)"></i><span>--line-strong</span></div>
+          <div class="sw"><i style="background: var(--violet)"></i><span>--violet #a78bfa</span></div>
+          <div class="sw"><i style="background: var(--violet-fill)"></i><span>--violet-fill</span></div>
+          <div class="sw"><i style="background: var(--up)"></i><span>--up #2fd4b0</span></div>
+          <div class="sw"><i style="background: var(--down)"></i><span>--down #ff6b5e</span></div>
+          <div class="sw"><i style="background: var(--buy)"></i><span>--buy #0b7f63</span></div>
+          <div class="sw"><i style="background: var(--sell)"></i><span>--sell #c93430</span></div>
+          <div class="sw"><i style="background: var(--warn)"></i><span>--warn #f5b84b</span></div>
+          <div class="sw"><i style="background: var(--kpi)"></i><span>--kpi</span></div>
+        </div>
+      </section>
+
+      <div class="grid-2">
+        <section class="ui-card">
+          <header class="ui-card-head"><h2>Buttons (ui-btn)</h2></header>
+          <div class="ui-card-body row">
+            <button type="button" class="ui-btn is-primary">Primary</button>
+            <button type="button" class="ui-btn is-secondary">Secondary</button>
+            <button type="button" class="ui-btn is-ghost">Ghost</button>
+            <button type="button" class="ui-btn is-buy">Buy 3,610.60</button>
+            <button type="button" class="ui-btn is-sell">Sell 3,610.45</button>
+            <button type="button" class="ui-btn is-danger">Close all</button>
+            <button type="button" class="ui-btn is-icon" aria-label="Settings">⚙</button>
+            <button type="button" class="ui-btn is-primary" disabled>Disabled</button>
+            <button type="button" class="ui-btn is-primary" aria-busy="true">Saving…</button>
+          </div>
+        </section>
+
+        <section class="ui-card">
+          <header class="ui-card-head"><h2>Fields (ui-field)</h2></header>
+          <div class="ui-card-body" style="display: grid; gap: var(--sp-3)">
+            <label class="ui-field">
+              <span class="ui-field-label">Symbol</span>
+              <span class="ui-field-box"><input type="text" value="XAUUSD" /></span>
+            </label>
+            <label class="ui-field">
+              <span class="ui-field-label">Risk per trade</span>
+              <span class="ui-field-box"><input type="number" step="0.25" value="1.00" /><span class="ui-unit">%</span></span>
+            </label>
+            <label class="ui-field" data-error="true">
+              <span class="ui-field-label">Stop loss</span>
+              <span class="ui-field-box"><input type="text" value="3650.00" /><span class="ui-unit">USD</span></span>
+              <span class="ui-field-err">Stop is too far for 1% risk.</span>
+            </label>
+            <label class="ui-field">
+              <span class="ui-field-label">Timeframe</span>
+              <span class="ui-field-box">
+                <select disabled>
+                  <option>M15</option>
+                  <option>H1</option>
+                </select>
+              </span>
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <div class="grid-2">
+        <section class="ui-card">
+          <header class="ui-card-head"><h2>Segments, Tabs &amp; Tags</h2></header>
+          <div class="ui-card-body" style="display: grid; gap: var(--sp-4)">
+            <div class="ui-seg is-primary" role="group" aria-label="Mode">
+              <button type="button" aria-pressed="true">View</button>
+              <button type="button" aria-pressed="false">Replay</button>
+            </div>
+            <div class="ui-seg" role="tablist" aria-label="Sizing">
+              <button type="button" role="tab" aria-selected="true" tabindex="0">Risk %</button>
+              <button type="button" role="tab" aria-selected="false" tabindex="-1">Lot</button>
+            </div>
+            <div class="ui-tabs" role="tablist" aria-label="Dock">
+              <button type="button" role="tab" aria-selected="true" tabindex="0">Positions <em>2</em></button>
+              <button type="button" role="tab" aria-selected="false" tabindex="-1">Orders <em>0</em></button>
+              <button type="button" role="tab" aria-selected="false" tabindex="-1">History <em>3</em></button>
+            </div>
+            <div class="row">
+              <span class="ui-tag is-up">+2.40R</span>
+              <span class="ui-tag is-down">−1.00R</span>
+              <span class="ui-tag is-warn">Estimated spread</span>
+              <span class="ui-tag is-neutral">Historical</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="ui-card">
+          <header class="ui-card-head"><h2>Stats &amp; Key-Value</h2></header>
+          <div class="ui-card-body" style="display: grid; gap: var(--sp-3)">
+            <div class="grid-2">
+              <div class="ui-stat is-kpi">
+                <span class="ui-stat-label">Total R</span>
+                <b class="ui-stat-val">+14.50R</b>
+              </div>
+              <div class="ui-stat is-empty">
+                <span class="ui-stat-label">Win rate</span>
+                <b class="ui-stat-val">–</b>
+              </div>
+            </div>
+            <div>
+              <div class="ui-kv"><span>Balance</span><b>$10,000.00</b></div>
+              <div class="ui-kv"><span>Free margin</span><b>$9,640.00</b></div>
+              <div class="ui-kv is-empty"><span>Last duel</span><b>–</b></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="ui-card">
+        <header class="ui-card-head">
+          <h2>Table (ui-table)</h2>
+          <div class="ui-card-acts">
+            <button type="button" class="ui-btn is-secondary" id="open-menu">Menu</button>
+            <button type="button" class="ui-btn is-primary" id="open-dlg">Open dialog</button>
+            <button type="button" class="ui-btn is-buy" id="add-toast">Toast</button>
+          </div>
+        </header>
+        <div class="ui-card-body" style="display: grid; gap: var(--sp-4)">
+          <div class="ui-table-wrap">
+            <table class="ui-table">
+              <thead>
+                <tr>
+                  <th>Side</th>
+                  <th class="num" aria-sort="descending"><button type="button">Lots</button></th>
+                  <th class="num">Entry</th>
+                  <th class="num">P/L</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="is-selected">
+                  <td><span class="ui-tag is-up">BUY</span></td>
+                  <td class="num">0.20</td>
+                  <td class="num">3,610.60</td>
+                  <td class="num ui-up">+$145.00</td>
+                </tr>
+                <tr>
+                  <td><span class="ui-tag is-down">SELL</span></td>
+                  <td class="num">0.10</td>
+                  <td class="num">3,622.10</td>
+                  <td class="num ui-down">−$42.00</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="grid-2">
+            <div class="ui-card is-night">
+              <div class="ui-state">No open positions. Set a stop loss, then press Sell or Buy.</div>
+            </div>
+            <div class="ui-card">
+              <div class="ui-state is-error">Could not load the leaderboard.<button type="button" class="ui-btn is-secondary">Retry</button></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ui-card">
+        <header class="ui-card-head"><h2>Typography (Archivo + wide numerals)</h2></header>
+        <div class="ui-card-body type-list">
+          <div class="type-row"><span class="wide" style="font-size: var(--fs-8); line-height: var(--lh-8)">+14.50R</span><span>--fs-8 (48/52)</span></div>
+          <div class="type-row"><span style="font-size: var(--fs-5); line-height: var(--lh-5)">3,634.59</span><span>--fs-5 (18/24)</span></div>
+          <div class="type-row"><span style="font-size: var(--fs-2); line-height: var(--lh-2)">0123456789 · 9876543210</span><span>--fs-2 (12/16)</span></div>
+        </div>
+      </section>
+    </main>
+
+    <dialog class="ui-dialog" id="demo-dlg" aria-labelledby="dlg-title">
+      <header class="ui-dialog-head">
+        <h2 id="dlg-title">Leave replay?</h2>
+        <button type="button" class="ui-btn is-icon is-ghost" data-close aria-label="Close">✕</button>
+      </header>
+      <div class="ui-dialog-body">Your session is kept so you can resume where you left off.</div>
+      <footer class="ui-dialog-foot">
+        <button type="button" class="ui-btn is-secondary" data-close>Stay</button>
+        <button type="button" class="ui-btn is-primary" data-close>Leave replay</button>
+      </footer>
+    </dialog>
+
+    <div class="ui-menu" id="demo-menu" role="menu" hidden>
+      <button type="button" role="menuitem"><span>Set stop loss</span><kbd>S</kbd></button>
+      <button type="button" role="menuitem"><span>Set take profit</span><kbd>T</kbd></button>
+      <div class="ui-menu-sep"></div>
+      <button type="button" role="menuitem" class="is-danger"><span>Close position</span></button>
+    </div>
+
+    <div class="ui-toasts" id="toasts" role="status" aria-live="polite"></div>
+
+    <script type="module">
+      for (const group of document.querySelectorAll('.ui-seg, .ui-tabs')) {
+        const btns = [...group.querySelectorAll('button')]
+        const attr = btns[0]?.hasAttribute('aria-pressed') ? 'aria-pressed' : 'aria-selected'
+        const pick = (b) => {
+          for (const x of btns) {
+            x.setAttribute(attr, String(x === b))
+            if (attr === 'aria-selected') x.tabIndex = x === b ? 0 : -1
+          }
+        }
+        group.addEventListener('click', (e) => {
+          const b = e.target.closest('button')
+          if (b) pick(b)
+        })
+        group.addEventListener('keydown', (e) => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+          const i = btns.indexOf(document.activeElement)
+          if (i < 0) return
+          e.preventDefault()
+          const next = btns[(i + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length]
+          pick(next)
+          next.focus()
+        })
+      }
+
+      const dlg = document.getElementById('demo-dlg')
+      const openDlg = document.getElementById('open-dlg')
+      openDlg.addEventListener('click', () => dlg.showModal())
+      dlg.addEventListener('click', (e) => {
+        if (e.target === dlg || e.target.closest('[data-close]')) dlg.close()
+      })
+      dlg.addEventListener('close', () => openDlg.focus())
+
+      const menu = document.getElementById('demo-menu')
+      const openMenu = document.getElementById('open-menu')
+      const closeMenu = (refocus) => {
+        if (menu.hidden) return
+        menu.hidden = true
+        if (refocus) openMenu.focus()
+      }
+      openMenu.addEventListener('click', () => {
+        if (!menu.hidden) return closeMenu(false)
+        const r = openMenu.getBoundingClientRect()
+        menu.style.left = `${Math.min(r.left, innerWidth - 200)}px`
+        menu.style.top = `${r.bottom + 6}px`
+        menu.hidden = false
+        menu.querySelector('button')?.focus()
+      })
+      menu.addEventListener('click', (e) => {
+        if (e.target.closest('button')) closeMenu(true)
+      })
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeMenu(true)
+      })
+      window.addEventListener('pointerdown', (e) => {
+        if (!menu.hidden && !menu.contains(e.target) && e.target !== openMenu) closeMenu(false)
+      })
+
+      const toasts = document.getElementById('toasts')
+      let n = 0
+      document.getElementById('add-toast').addEventListener('click', () => {
+        const el = document.createElement('div')
+        el.className = 'ui-toast is-good'
+        el.textContent = `Position closed (#${++n})`
+        toasts.append(el)
+        while (toasts.children.length > 3) toasts.firstElementChild.remove()
+        setTimeout(() => el.remove(), 5000)
+      })
+    </script>
+  </body>
+</html>

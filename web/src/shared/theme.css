@@ -1,34 +1,91 @@
 /*
- * duelcandle: one look for every page (arena, chart, duel).
- * Palette from the arena concept. Change colors here, not per page.
+ * duelcandle v2 design tokens and shared base styles.
  */
 :root {
-  /* arena palette */
-  --ink: #07060f;
-  --night: #15112e;
-  --indigo: #35369c;
-  --lav: #7c679e;
-  --sapphire: #405ffa;
-  --cyan: #09bbc8;
-  --frost: #d9fced;
-  --red: #ff3b2f;
+  /* v2 surfaces & borders */
+  --s0: #08080b;
+  --s1: #121218;
+  --s1b: #17171f;
+  --s2: #1b1b24;
+  --s3: #252530;
+  --line: #272731;
+  --line-strong: #747484;
 
-  /* app surfaces (chart, panels, dialogs) */
-  --bg: #0e0b1f;
-  --panel: #161230;
-  --border: #2b2550;
-  --hover: #221c46;
-  --text: #ece9f8;
-  --muted: #a39bc6;
-  --accent: #9d8cff;
+  /* v2 text */
+  --t1: #f0f0f5;
+  --t2: #a9a9b7;
+  --t3: #9090a0;
+
+  /* v2 semantics & accents */
+  --violet: #a78bfa;
+  --violet-fill: #6d4aff;
   --up: #2fd4b0;
   --down: #ff6b5e;
+  --buy: #0b7f63;
+  --sell: #c93430;
+  --warn: #f5b84b;
+  --risk-bg: #43201f;
+  --risk-fg: #ffaaa2;
+  --reward-bg: #113d34;
+  --reward-fg: #7deed3;
+  --night: #19132c;
+  --night-2: #0f0b1c;
+  --night-line: #2b2244;
+  --cta-v: linear-gradient(90deg, #4022c4, #7a52fb 50%, #4022c4);
+  --mask: #ff2a2a;
+  --kpi: linear-gradient(155deg, #6b45e0, #4a2cad 50%, #2a1870);
 
-  --font: 'Space Grotesk', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
-  --font-display: 'Unbounded', 'Space Grotesk', sans-serif;
-  /* main call to action, same on every page */
-  --cta: linear-gradient(135deg, var(--red), #b3122e 60%, #6d1fb0);
+  /* v2 typography scale */
+  --fs-1: 11px;
+  --lh-1: 14px;
+  --fs-2: 12px;
+  --lh-2: 16px;
+  --fs-3: 13px;
+  --lh-3: 18px;
+  --fs-4: 14px;
+  --lh-4: 20px;
+  --fs-5: 18px;
+  --lh-5: 24px;
+  --fs-6: 24px;
+  --lh-6: 28px;
+  --fs-7: 32px;
+  --lh-7: 36px;
+  --fs-8: 48px;
+  --lh-8: 52px;
+  --font: 'Archivo', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  --font-display: 'Unbounded', 'Archivo', sans-serif;
+  --font-wide: 'wdth' 118;
+
+  /* v2 spacing, radius, heights, motion */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --r0: 4px;
+  --r1: 6px;
+  --r2: 8px;
+  --r3: 12px;
+  --r-full: 9999px;
+  --h-tool: 28px;
+  --h-ctl: 32px;
+  --h-touch: 44px;
+  --t-hover: 120ms;
+  --t-panel: 180ms;
+
   color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-hover: 0ms;
+    --t-panel: 0ms;
+  }
+}
+
+body {
+  font-variant-numeric: tabular-nums;
 }
 
 /* logo: red flame mask + wordmark */
@@ -61,7 +118,7 @@
 /* thin scrollbars that sit in the dark surfaces instead of a grey bar */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #3a3270 transparent;
+  scrollbar-color: #3a3a48 transparent;
 }
 ::-webkit-scrollbar {
   width: 8px;
@@ -71,27 +128,27 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #3a3270;
+  background: #3a3a48;
   border-radius: 8px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #4d438f;
+  background: #505064;
 }
 
 /* in-page confirm (src/shared/ask.ts) */
 dialog.ask {
   width: min(400px, calc(100vw - 32px));
   padding: 0;
-  color: var(--text);
-  background: linear-gradient(160deg, #1d1740, var(--panel));
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  color: var(--t1);
+  background: linear-gradient(180deg, var(--s1b), var(--s1) 120px);
+  border: 1px solid var(--line);
+  border-radius: var(--r3);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
   font-family: var(--font);
 }
 dialog.ask::backdrop {
-  background: rgba(7, 6, 15, 0.6);
-  backdrop-filter: blur(3px);
+  background: rgba(8, 8, 11, 0.65);
+  backdrop-filter: blur(4px);
 }
 dialog.ask form {
   margin: 0;
@@ -105,7 +162,7 @@ dialog.ask p {
   margin: 0 0 18px;
   font-size: 14px;
   line-height: 1.5;
-  color: var(--muted);
+  color: var(--t2);
   white-space: pre-line;
 }
 dialog.ask .ask-field {
@@ -114,20 +171,20 @@ dialog.ask .ask-field {
   gap: 6px;
   margin: 0 0 18px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--t2);
 }
 dialog.ask .ask-field input {
   min-height: 40px;
   padding: 0 12px;
   font: 500 15px var(--font);
-  color: var(--text);
-  background: rgba(7, 6, 15, 0.5);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  color: var(--t1);
+  background: #0d0d12;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r2);
 }
 dialog.ask .ask-field input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
 }
 dialog.ask .ask-acts {
   display: flex;
@@ -138,22 +195,22 @@ dialog.ask button {
   min-height: 36px;
   padding: 0 16px;
   font: 600 14px var(--font);
-  color: var(--text);
-  background: var(--hover);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  color: var(--t1);
+  background: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
   cursor: pointer;
 }
 dialog.ask button.primary {
-  background: var(--cta);
+  background: var(--cta-v);
   border-color: transparent;
   color: #fff;
 }
 dialog.ask button.danger {
-  background: #b3122e;
+  background: var(--sell);
   border-color: transparent;
   color: #fff;
 }
 dialog.ask button:hover {
-  filter: brightness(1.12);
+  filter: brightness(1.1);
 }
