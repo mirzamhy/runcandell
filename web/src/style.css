@@ -239,7 +239,13 @@ input:focus-visible {
 }
 
 .chip-name {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--t1);
+  font: inherit;
+  white-space: nowrap;
 }
 
 .chip-vals {
@@ -264,8 +270,7 @@ input:focus-visible {
   color: var(--t2);
 }
 
-.chip:hover .chip-btn,
-.chip:focus-within .chip-btn,
+.chip.open .chip-btn,
 .chip.is-hidden .chip-btn[data-act='toggle'] {
   display: grid;
 }
@@ -336,9 +341,29 @@ input:focus-visible {
   color: var(--t1);
 }
 
-@media (hover: none) {
-  .chip-btn {
+@media (hover: hover) {
+  .chip:hover .chip-btn,
+  .chip:focus-within .chip-btn {
     display: grid;
+  }
+}
+
+@media (hover: none) {
+  .chip-btn,
+  .chip.is-hidden .chip-btn[data-act='toggle'] {
+    width: 44px;
+    height: 44px;
+  }
+  .chip.is-hidden:not(.open) .chip-btn {
+    display: none;
+  }
+  .chip.open .chip-vals {
+    display: none;
+  }
+  .chip.open {
+    gap: 0;
+    background: var(--s1);
+    border-color: var(--line);
   }
   .pane-actions {
     opacity: 0.92;
@@ -1260,18 +1285,18 @@ section.bt td.sell {
   flex-wrap: wrap;
   gap: 4px;
 }
-.chip {
+.jr-tags .chip {
   padding: 1px 8px;
   border-radius: 999px;
   border: 1px solid var(--line);
   font-size: 11px;
   color: var(--t1);
 }
-.chip.emo {
+.jr-tags .chip.emo {
   border-color: #4c8dff;
   color: #8fb5ff;
 }
-.chip.tag {
+.jr-tags .chip.tag {
   color: var(--t2);
 }
 .jr-note {

@@ -202,11 +202,23 @@ export class IndicatorManager {
     const showInputs = cfg.output?.statusInputs !== false
     const title = showInputs ? def.label(cfg) : (def.shortName ?? def.name)
     el.innerHTML =
-      `<span class="chip-name">${esc(title)}</span><span class="chip-vals"></span>` +
+      `<button type="button" class="chip-name" aria-expanded="false">${esc(title)}</button><span class="chip-vals"></span>` +
       `<button type="button" class="chip-btn" data-act="toggle" title="${cfg.hidden ? 'Show' : 'Hide'}" aria-label="${cfg.hidden ? 'Show' : 'Hide'} ${esc(title)}">${cfg.hidden ? ICON_EYEOFF : ICON_EYE}</button>` +
       `<button type="button" class="chip-btn" data-act="edit" title="Settings" aria-label="Settings for ${esc(title)}">${ICON_GEAR}</button>` +
       `<button type="button" class="chip-btn" data-act="remove" title="Remove" aria-label="Remove ${esc(title)}">${ICON_X}</button>`
     el.addEventListener('click', (e) => {
+      const name = (e.target as HTMLElement).closest('.chip-name')
+      if (name) {
+        // one open at a time: on a phone an open row covers the candles
+        const open = !el.classList.contains('open')
+        for (const c of document.querySelectorAll('.chip.open')) {
+          c.classList.remove('open')
+          c.querySelector('.chip-name')?.setAttribute('aria-expanded', 'false')
+        }
+        el.classList.toggle('open', open)
+        name.setAttribute('aria-expanded', String(open))
+        return
+      }
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act
       if (act === 'toggle') {
         cfg.hidden = !cfg.hidden
