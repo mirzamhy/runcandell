@@ -1,0 +1,314 @@
+/* Touch order-line editor: 44px drag handle, live price bubble, and bottom edit bar. */
+
+.ol-bar[hidden],
+.ol-handle[hidden],
+.ol-bubble[hidden],
+.ol-act[hidden] {
+  display: none !important;
+}
+
+.chart-wrap.ol-open .chart,
+.chart-wrap.ol-open .pane-layer {
+  bottom: 102px;
+}
+
+.ol-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9;
+  height: 102px;
+  padding: 4px;
+  display: grid;
+  grid-template-rows: 44px 44px;
+  gap: 6px;
+  background: var(--s1);
+  border-top: 1px solid var(--line);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ol-row1 {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: 1.1fr 1fr 1fr;
+  grid-auto-columns: 44px;
+  gap: 4px;
+}
+
+.ol-row1 .ol-ico {
+  padding: 0;
+}
+
+.ol-ico svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ol-bar .ol-fine {
+  display: none;
+}
+
+.ol-row2 {
+  display: flex;
+  gap: 3px;
+  align-items: stretch;
+}
+
+.ol-bar button {
+  min-height: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 4px;
+  border-radius: var(--r2, 8px);
+  border: 1px solid #34343f;
+  background: var(--s2);
+  color: var(--t2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.ol-row1 button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ol-row1 button b {
+  color: var(--t1);
+  font-weight: 600;
+}
+
+.ol-k-entry {
+  --ol-k: #f5b84b;
+}
+
+.ol-k-sl {
+  --ol-k: #ff6b5e;
+}
+
+.ol-k-tp {
+  --ol-k: #2fd4b0;
+}
+
+.ol-row1 button[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--ol-k);
+  color: #0b0b0f;
+}
+
+.ol-row1 button[aria-pressed='true'] b {
+  color: #0b0b0f;
+}
+
+.ol-bar button:disabled {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--t3);
+  opacity: 0.55;
+}
+
+.ol-row1 button:disabled b {
+  color: var(--t3);
+}
+
+.ol-bar .ol-nudge {
+  flex: 0 0 44px;
+  width: 44px;
+  padding: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--t1);
+}
+
+.ol-input {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  height: 44px;
+  padding: 0 4px;
+  border-radius: var(--r2, 8px);
+  border: 1px solid var(--line-strong);
+  background: #0d0d12;
+  color: var(--t1);
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.ol-input:focus {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
+.ol-act {
+  flex: 0 0 auto;
+  color: var(--t1);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ol-menu {
+  width: 44px;
+  padding: 0;
+  font-size: 18px;
+}
+
+.ol-handle {
+  position: absolute;
+  z-index: 9;
+  width: 48px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  cursor: ns-resize;
+}
+
+.ol-handle:hover {
+  background: transparent;
+}
+
+.ol-handle-pill {
+  width: 44px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--ol-k, #f5b84b);
+  border: 2px solid #0b0b0f;
+  color: #0b0b0f;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+.ol-handle-pill svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ol-bubble {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #14141b;
+  border: 1.5px solid var(--ol-k, #f5b84b);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+
+.ol-bubble b {
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.ol-bubble span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ol-k, #f5b84b);
+}
+
+.ol-bubble span:empty {
+  display: none;
+}
+
+/* Keep the right edge free for the handle: Limit / Stop goes under SELL and BUY. */
+.touch-lines .duel-quick {
+  flex-wrap: wrap;
+  width: 196px;
+  box-shadow: none;
+}
+
+.touch-lines .duel-quick .sell,
+.touch-lines .duel-quick .buy {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.touch-lines .duel-quick .rq-pend {
+  flex: 1 0 100%;
+  min-height: 44px;
+  margin: 4px 0 0;
+}
+
+.touch-lines .ol-open .fav-bar {
+  display: none;
+}
+
+.touch-lines .ctx-menu button {
+  min-height: 44px;
+}
+
+/* Replay: the chart is for the line being edited, Done brings the quick order back. */
+.touch-lines .ol-open .replay-quick {
+  display: none;
+}
+
+/* Phones: one row, so the chart keeps its height. The price row opens on request. */
+@media (max-width: 640px), (max-width: 960px) and (max-height: 500px) {
+  .ol-bar .ol-fine {
+    display: flex;
+  }
+
+  .ol-row1 button[data-k] {
+    flex-direction: column;
+    gap: 1px;
+    font-size: 11px;
+    line-height: 13px;
+  }
+
+  .ol-row1 button[data-k] b {
+    font-size: 13px;
+    line-height: 15px;
+  }
+
+  .ol-fine-on .ol-bar .ol-fine {
+    border-color: #6d4aff;
+    background: #2a2148;
+  }
+
+  .chart-wrap.ol-open:not(.ol-fine-on) .chart,
+  .chart-wrap.ol-open:not(.ol-fine-on) .pane-layer {
+    bottom: 52px;
+  }
+
+  .chart-wrap:not(.ol-fine-on) .ol-bar {
+    grid-template-rows: 44px;
+    height: 52px;
+  }
+
+  .chart-wrap:not(.ol-fine-on) .ol-row2 {
+    display: none;
+  }
+}

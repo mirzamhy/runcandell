@@ -45,13 +45,13 @@ export const DEFAULT_LOOK: Look = {
   borderDown: null,
   wickUp: null,
   wickDown: null,
-  bg: '#0e0b1f',
+  bg: '#121218',
   bg2: null,
   grid: 'both',
-  gridColor: '#1a1636',
+  gridColor: '#1b1b23',
   crosshair: 'normal',
   scale: 'normal',
-  textColor: '#a39bc6',
+  textColor: '#a9a9b7',
   fontSize: 12,
   bidAsk: true,
   volume: true,
@@ -74,7 +74,11 @@ const KEY = 'rc.v1.look'
 export function loadLook(): Look {
   try {
     const raw = localStorage.getItem(KEY)
-    return raw ? { ...DEFAULT_LOOK, ...(JSON.parse(raw) as Partial<Look>) } : { ...DEFAULT_LOOK }
+    if (!raw) return { ...DEFAULT_LOOK }
+    const look = { ...DEFAULT_LOOK, ...(JSON.parse(raw) as Partial<Look>) }
+    // the old default background: the chart sits on a panel now
+    if (look.bg === '#08080b') look.bg = DEFAULT_LOOK.bg
+    return look
   } catch {
     return { ...DEFAULT_LOOK }
   }
@@ -235,7 +239,7 @@ export class ChartSettingsDialog {
       <header class="cs-head"><b>Chart settings</b><button type="button" data-cs="cancel" aria-label="Close">✕</button></header>
       <div class="cs-themes"><span>Quick themes</span>${THEMES.map((th, i) => `<button type="button" data-theme="${i}">${th.name}</button>`).join('')}</div>
       <div class="cs-main">
-        <nav class="cs-tabs">${TABS.map((x) => `<button type="button" data-tab="${x.id}" aria-selected="${x.id === this.tab}">${x.title}</button>`).join('')}</nav>
+        <nav class="cs-tabs" aria-label="Settings">${TABS.map((x) => `<button type="button" data-tab="${x.id}" aria-pressed="${x.id === this.tab}">${x.title}</button>`).join('')}</nav>
         <div class="cs-body">${t.fields.map(field).join('')}</div>
       </div>
       <footer class="cs-foot">

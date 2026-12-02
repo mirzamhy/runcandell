@@ -8,6 +8,7 @@ import {
   createChart,
   createSeriesMarkers,
   createTextWatermark,
+  type AutoscaleInfo,
   type CandlestickData,
   type HistogramData,
   type Logical,
@@ -18,6 +19,9 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts'
 import './style.css'
+import './workspace.css'
+import { LineLook, type LineLabel } from './linelook'
+import './lineeditor.css'
 import { mountLogos, setFavicon } from './shared/brand'
 
 mountLogos()
@@ -30,7 +34,7 @@ setFavicon()
   else if (q.get('open') === 'duel') location.replace('/duel.html')
 }
 import { AccountUI } from './account'
-import { BacktestUI } from './backtest/ui'
+import type { BacktestUI } from './backtest/ui'
 import { DuelUI, type DuelLine, type DuelMarker, type LineField } from './duel'
 import type { BtTrade } from './backtest/run'
 import { SeriesStore, TIMEFRAMES, dataSpan, loadManifest, loadSymbols, type Bar, type Manifest, type SymbolInfo, type TF } from './data'
@@ -38,15 +42,17 @@ import { ChartSettingsDialog, alpha, applyLook, loadLook } from './chartsettings
 import { openMenu, type MenuItem } from './ctxmenu'
 import { DrawingLayer, type Drawing } from './drawings'
 import { askClear, DrawTools, magnetLabel } from './drawtools'
-import { ask } from './shared/ask'
+import { ask, askText } from './shared/ask'
 import { DEFAULT_CONFIG } from './engine/account'
 import { IndicatorManager } from './indicators/manager'
 import type { IndicatorConfig } from './indicators/registry'
 import { Replay, floorIndex, type ReplaySession } from './replay'
 import { ZONES, d1DisplayTime, formatWall, makeShifter, parseZoned, toInputValue } from './time'
 import { TradeUI, toast } from './trade'
-import { current, px, setCurrent, setDigitsOverride } from './current'
-import { Mq5ReviewUI, Mq5TradeOverlay, engineBadge, engineColor, type Mq5Dock, type Mq5Trade } from './mq5review'
+import { current, digits, px, setCurrent, setDigitsOverride } from './current'
+import { LineEditor } from './lineeditor'
+import { Workspace, isPhone } from './workspace'
+import type { Mq5Dock, Mq5ReviewUI, Mq5Trade, Mq5TradeOverlay } from './mq5review'
 
 // ---------- persisted settings ----------
 
@@ -96,7 +102,9 @@ attribution.target = '_blank'
 attribution.rel = 'noopener'
 attribution.textContent = 'Chart: TradingView Lightweight Charts™'
 attribution.className = 'attribution'
-statusEl.append(statusInfo, attribution)
+const saveState = Object.assign(document.createElement('button'), { type: 'button', className: 'lnk', hidden: true })
+const keysBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'lnk keys-btn', textContent: 'Shortcuts ?' })
+statusEl.append(statusInfo, saveState, keysBtn, attribution)
 const tfsEl = $('tfs')
 const zoneEl = $<HTMLSelectElement>('zone')
 const gotoForm = $<HTMLFormElement>('goto')
@@ -110,9 +118,10 @@ const pickDim = $('pick-dim')
 const pickMsg = $('pick-msg')
 const pickStartBtn = pickBar.querySelector<HTMLButtonElement>('[data-p="start"]')!
 const tradeEl = $('trade')
-const btBtn = $<HTMLButtonElement>('bt-btn')
+const viewBtn = $<HTMLButtonElement>('view-btn')
+const modeSel = $<HTMLSelectElement>('mode-sel')
+const tfSel = $<HTMLSelectElement>('tf-sel')
 const btEl = $('bt')
-const mq5Btn = $<HTMLButtonElement>('mq5-btn')
 const mq5El = $('mq5')
 const mq5MiniEl = $('mq5-mini')
 
@@ -157,10 +166,10 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const chart = createChart(chartEl, {
   autoSize: true,
   layout: {
-    background: { type: ColorType.Solid, color: color('--bg') },
-    textColor: color('--muted'),
-    fontFamily: "ui-sans-serif, system-ui, 'Segoe UI', sans-serif",
-    panes: { separatorColor: color('--border') },
+    background: { type: ColorType.Solid, color: color('--s0') },
+    textColor: color('--t2'),
+    fontFamily: "'Archivo', ui-sans-serif, system-ui, 'Segoe UI', sans-serif",
+    panes: { separatorColor: color('--line') },
     // Logo hidden; TradingView attribution is in the status bar instead (Apache-2.0 NOTICE).
     attributionLogo: false,
   },
@@ -169,9 +178,9 @@ const chart = createChart(chartEl, {
     horzLines: { color: '#141924' },
   },
   crosshair: { mode: CrosshairMode.Normal },
-  rightPriceScale: { borderColor: color('--border') },
+  rightPriceScale: { borderColor: color('--line') },
   timeScale: {
-    borderColor: color('--border'),
+    borderColor: color('--line'),
     timeVisible: true,
     secondsVisible: false,
     rightOffset: 10,
@@ -213,16 +222,16 @@ const bidLine = candles.createPriceLine({
   price: 0,
   color: color('--up'),
   lineWidth: 1,
-  lineStyle: LineStyle.Dashed,
-  axisLabelVisible: true,
+  lineStyle: LineStyle.Dotted,
+  axisLabelVisible: false,
   title: 'Bid',
 })
 const askLine = candles.createPriceLine({
   price: 0,
   color: ASK_COLOR,
   lineWidth: 1,
-  lineStyle: LineStyle.Dashed,
-  axisLabelVisible: true,
+  lineStyle: LineStyle.Dotted,
+  axisLabelVisible: false,
   title: 'Ask',
 })
 
@@ -273,10 +282,6 @@ const drawings = new DrawingLayer(
   chartEl,
 )
 candles.attachPrimitive(drawings)
-const mq5Overlay = new Mq5TradeOverlay({
-  toLogical: (t) => (store ? store.indexOfTime(t) : 0),
-})
-candles.attachPrimitive(mq5Overlay)
 drawings.load(load<Drawing[]>(KEY.drawings, []))
 drawings.onChange = () => save(KEY.drawings, drawings.drawings)
 const drawTools = new DrawTools($('tools'), chartWrap, drawings, {
@@ -290,9 +295,55 @@ indicators.onSave = (list) => save(KEY.indicators, list)
 indicators.collapsed = load<boolean>(KEY.chipsCollapsed, false)
 indicators.onCollapse = (c) => save(KEY.chipsCollapsed, c)
 
+const ws = new Workspace(() => {
+  if (typeof trade !== 'undefined' && replay) trade.refresh()
+})
+
+let duel!: DuelUI
+const lineEditor = new LineEditor({
+  host: chartWrap,
+  chartEl,
+  chart,
+  series: candles,
+  getTarget: () => (duel?.active ? duel.editTarget() : replay ? trade.editTarget() : null),
+  digits,
+  onModeChange: () => {
+    if (duel?.active) duel.refreshLines()
+    if (replay) trade.refreshLines()
+  },
+})
+
+window.addEventListener(
+  'keydown',
+  (e) => {
+    const tag = (e.target as HTMLElement | null)?.tagName
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+      if (lineEditor.undo()) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    }
+  },
+  true,
+)
+
 const trade = new TradeUI({
   root: tradeEl,
+  dock: $('dock'),
+  sheet: $('msheet'),
   quick: $('replay-quick'),
+  onAdjust: () => ws.sheet(''),
+  onPlaced: () => ws.sheet(''),
+  onTab: () => {
+    replayHelp.hidden = true
+    ws.toggleDock(true)
+  },
+  onGo: (t) => {
+    ws.sheet('')
+    void goTo(t)
+  },
+  editor: lineEditor,
   pickPrice: async (label) => {
     const p = await pickChartPrice(label)
     return p === null ? null : { price: p, ...lastPickTap }
@@ -311,16 +362,19 @@ const trade = new TradeUI({
   journal: {
     has: (t) => account.isJournaled(t),
     open: (t) => {
-      const risk = t.sl === null ? null : Math.abs(t.entry - t.sl) * 100 * t.lots
+      const risk = t.sl === null || !replay ? 0 : -replay.account.pnl(t.side, t.entry, t.sl, t.lots)
       void account.openEntry({
         source: 'replay',
         replayId: replay?.serverId ?? null,
-        trade: { ...t, r: risk ? t.pnl / risk : null },
+        trade: { ...t, r: risk > 0 ? t.pnl / risk : null },
         shot: chartShot,
       })
     },
   },
 })
+
+ws.bindDock()
+keysBtn.addEventListener('click', () => ws.shortcuts())
 
 // ---------- account + journal (F5) ----------
 
@@ -341,8 +395,7 @@ const account = new AccountUI({
   entryDialog: $<HTMLDialogElement>('jr-dialog'),
   zone: () => zone,
   onLoadReplay: (session) => {
-    if (btOpen()) setBacktest(false)
-    if (mq5Open()) setMq5(false)
+    closeDevPanels()
     const s = session as ReplaySession
     const sym = s.symbol ?? 'XAUUSD'
     if (sym !== current().symbol) {
@@ -356,8 +409,7 @@ const account = new AccountUI({
     void startReplay(s.cursorTime, s)
   },
   onUseBacktest: (b, asCompare) => {
-    setBacktest(true)
-    bt?.loadSaved(b as never, asCompare)
+    void setBacktest(true).then(() => bt?.loadSaved(b as never, asCompare))
   },
   onJournalChange: () => trade.invalidate(),
 })
@@ -372,13 +424,36 @@ async function saveReplayToAccount() {
       replay.serverId = r.id
       replay.name = r.name
       saveSession(true)
+      savedAt = formatWall(shift(Math.floor(Date.now() / 1000))).slice(11, 16)
+      syncSaveState()
     }
   } catch (err) {
     toast((err as Error).message, 'bad')
   }
 }
 
-// ---------- backtest ----------
+/** when this replay last went to the account (the browser keeps its own copy all the time) */
+let savedAt = ''
+function syncSaveState() {
+  saveState.hidden = !replay
+  saveState.textContent = savedAt ? `Saved ${savedAt}` : account.user ? 'Save session' : 'Not saved: sign in'
+  saveState.title = 'This browser keeps the session by itself. Saving it to your account brings it to other devices.'
+}
+saveState.addEventListener('click', () => void saveReplayToAccount())
+
+// ---------- backtest and MT5 review: dev tools, not part of the production build ----------
+
+let mq5Overlay: Mq5TradeOverlay | null = null
+let mq5Mod: typeof import('./mq5review') | null = null
+const devBtn = (id: string, label: string, title: string) => {
+  const b = Object.assign(document.createElement('button'), { type: 'button', id, title, className: 'it', textContent: label })
+  b.setAttribute('aria-pressed', 'false')
+  $('cs-btn').after(b)
+  return b
+}
+const mq5Btn = import.meta.env.DEV ? devBtn('mq5-btn', 'MT5', 'Review MT5/MQ5 trade history on chart') : null
+const btBtn = import.meta.env.DEV ? devBtn('bt-btn', 'Backtest', 'Backtest an automated strategy') : null
+
 
 let bt: BacktestUI | null = null
 let btTrades: BtTrade[] | null = null
@@ -397,19 +472,21 @@ function syncBtMarkers() {
     const b = at(t.closeTime)
     if (a !== null)
       out.push(t.side === 'buy'
-        ? { time: a, position: 'belowBar', shape: 'arrowUp', color: '#4c8dff', text: 'B' }
-        : { time: a, position: 'aboveBar', shape: 'arrowDown', color: '#ef5350', text: 'S' })
+        ? { time: a, position: 'belowBar', shape: 'arrowUp', color: '#2fd4b0', text: 'B' }
+        : { time: a, position: 'aboveBar', shape: 'arrowDown', color: '#ff6b5e', text: 'S' })
     if (b !== null)
-      out.push({ time: b, position: t.side === 'buy' ? 'aboveBar' : 'belowBar', shape: 'circle', color: t.pnl >= 0 ? '#26a69a' : '#ef5350', text: (t.pnl >= 0 ? '+' : '') + t.pnl.toFixed(0) })
+      out.push({ time: b, position: t.side === 'buy' ? 'aboveBar' : 'belowBar', shape: 'circle', color: t.pnl >= 0 ? '#2fd4b0' : '#ff6b5e', text: (t.pnl >= 0 ? '+' : '') + t.pnl.toFixed(0) })
   }
   out.sort((x, y) => (x.time as number) - (y.time as number))
   btMarkers.setMarkers(out)
 }
 
-function setBacktest(open: boolean) {
+async function setBacktest(open: boolean) {
+  if (!import.meta.env.DEV) return
   if (open && replay) return toast('Exit replay first to run a backtest.', 'bad')
-  if (open && mq5Open()) setMq5(false)
+  if (open && mq5Open()) void setMq5(false)
   if (open && !bt) {
+    const { BacktestUI } = await import('./backtest/ui')
     bt = new BacktestUI({
       root: btEl,
       zone: () => zone,
@@ -422,7 +499,7 @@ function setBacktest(open: boolean) {
         if (stf !== tf) await switchTF(stf)
         await goTo(t)
       },
-      onClose: () => setBacktest(false),
+      onClose: () => void setBacktest(false),
       onSave: (r) => {
         void account
           .saveBacktest({ spec: r.spec, metrics: r.metrics, curve: r.curve, from: r.from, to: r.to }, r.spec.name || `Backtest ${r.spec.tf}`)
@@ -432,7 +509,7 @@ function setBacktest(open: boolean) {
   }
   document.body.classList.toggle('bt', open)
   btEl.hidden = !open
-  btBtn.setAttribute('aria-pressed', String(open))
+  btBtn?.setAttribute('aria-pressed', String(open))
   syncBtMarkers()
 }
 
@@ -447,6 +524,7 @@ const mq5Lines = new Map<'entry' | 'tp' | 'sl', ReturnType<typeof candles.create
 const MQ5_DATA_URL = `${(import.meta.env.VITE_DATA_URL ?? '/data').replace(/\/$/, '')}/mq5/XAUUSD_AllStar_v3a_L1Max1.json`
 
 function syncMq5PriceLines() {
+  const badge = mq5Mod?.engineBadge ?? String
   for (const l of mq5Lines.values()) candles.removePriceLine(l)
   mq5Lines.clear()
   if (!mq5Open() || !mq5Sel || replay || duelBars) return
@@ -459,7 +537,7 @@ function syncMq5PriceLines() {
       lineWidth: 1,
       lineStyle: LineStyle.Solid,
       axisLabelVisible: true,
-      title: `#${t.id} ${engineBadge(t.engineKey)} ${t.side.toUpperCase()}`,
+      title: `#${t.id} ${badge(t.engineKey)} ${t.side.toUpperCase()}`,
     }),
   )
   if (t.tp > 0) {
@@ -491,7 +569,8 @@ function syncMq5PriceLines() {
 }
 
 function syncMq5Markers() {
-  if (!mq5Trades.length || !mq5Open() || replay || duelBars || !shown.length) return mq5Markers.setMarkers([])
+  if (!mq5Mod || !mq5Trades.length || !mq5Open() || replay || duelBars || !shown.length) return mq5Markers.setMarkers([])
+  const { engineBadge, engineColor } = mq5Mod
   const first = shown[0].time
   const end = shown[shown.length - 1].time + store.tfSec
   const out: SeriesMarker<Time>[] = []
@@ -523,22 +602,31 @@ function syncMq5Markers() {
   mq5Markers.setMarkers(out)
 }
 
+function closeDevPanels() {
+  if (btOpen()) void setBacktest(false)
+  if (mq5Open()) void setMq5(false)
+}
+
 function syncMq5Layout(open: boolean, dock: Mq5Dock, minimized: boolean) {
   document.body.classList.toggle('mq5', open)
   document.body.classList.toggle('mq5-bot', open && dock === 'bottom')
   document.body.classList.toggle('mq5-min', open && minimized)
   mq5El.hidden = !open || minimized
   mq5MiniEl.hidden = !open || !minimized
-  mq5Btn.setAttribute('aria-pressed', String(open))
-  mq5Overlay.refresh()
+  mq5Btn?.setAttribute('aria-pressed', String(open))
+  mq5Overlay?.refresh()
 }
 
-function setMq5(open: boolean) {
+async function setMq5(open: boolean) {
+  if (!import.meta.env.DEV) return
   if (open && replay) return toast('Exit replay first to review MT5 trades.', 'bad')
   if (open && duelBars) return toast('Exit duel first to review MT5 trades.', 'bad')
-  if (open && btOpen()) setBacktest(false)
+  if (open && btOpen()) void setBacktest(false)
   if (open && !mq5) {
-    mq5 = new Mq5ReviewUI({
+    mq5Mod = await import('./mq5review')
+    mq5Overlay = new mq5Mod.Mq5TradeOverlay({ toLogical: (t) => (store ? store.indexOfTime(t) : 0) })
+    candles.attachPrimitive(mq5Overlay)
+    mq5 = new mq5Mod.Mq5ReviewUI({
       root: mq5El,
       miniRoot: mq5MiniEl,
       zone: () => zone,
@@ -546,7 +634,7 @@ function setMq5(open: boolean) {
       defaultUrl: MQ5_DATA_URL,
       onSelectTrade: (t) => {
         mq5Sel = t
-        mq5Overlay.setTrade(t, current().digits)
+        mq5Overlay?.setTrade(t, current().digits)
         syncMq5PriceLines()
         syncMq5Markers()
       },
@@ -567,7 +655,7 @@ function setMq5(open: boolean) {
           }
           const b = store.barAt(Math.floor(focus === 'exit' ? iClose : iOpen))
           if (b) chart.setCrosshairPosition(b.close, displayTime(b.time) as UTCTimestamp, candles)
-          mq5Overlay.refresh()
+          mq5Overlay?.refresh()
         })
       },
       onVisibleTradesChange: (list) => {
@@ -577,7 +665,7 @@ function setMq5(open: boolean) {
       onLayoutChange: (dock, minimized) => {
         if (mq5Open()) syncMq5Layout(true, dock, minimized)
       },
-      onClose: () => setMq5(false),
+      onClose: () => void setMq5(false),
     })
   }
   if (open && mq5) {
@@ -590,7 +678,7 @@ function setMq5(open: boolean) {
   } else {
     syncMq5Layout(false, 'right', false)
   }
-  mq5Overlay.setTrade(open ? mq5Sel : null, current().digits)
+  mq5Overlay?.setTrade(open ? mq5Sel : null, current().digits)
   syncMq5PriceLines()
   syncMq5Markers()
 }
@@ -619,7 +707,41 @@ function pickChartPrice(label: string): Promise<number | null> {
 }
 const duelLines = new Map<LineField, { line: ReturnType<typeof candles.createPriceLine>; spec: DuelLine }>()
 
+function abortDuelDrag() {
+  const d = duelDrag
+  if (!d) return
+  duelDrag = null
+  if (chartWrap.hasPointerCapture(d.pointerId)) {
+    try {
+      chartWrap.releasePointerCapture(d.pointerId)
+    } catch {
+      /* ignore */
+    }
+  }
+  chart.applyOptions({ handleScroll: true, handleScale: true })
+}
+
+/** order prices a duel round keeps in view; a level further away than the candles' own range is left out */
+let duelFit: number[] = []
+candles.applyOptions({
+  autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
+    const info = original()
+    const r = info?.priceRange
+    if (!duelFit.length || !r) return info
+    const span = r.maxValue - r.minValue
+    const near = duelFit.filter((p) => p > r.minValue - span && p < r.maxValue + span)
+    return { ...info, priceRange: { minValue: Math.min(r.minValue, ...near), maxValue: Math.max(r.maxValue, ...near) } }
+  },
+})
+
+function fitDuelLines(prices: number[]) {
+  if (prices.join() === duelFit.join()) return
+  duelFit = prices
+  candles.applyOptions({}) // recompute the automatic range
+}
+
 function setDuelLines(list: DuelLine[]) {
+  if (duelDrag && (!duel.play || duel.play.revealed || duel.play.submitting)) abortDuelDrag()
   const want = new Set(list.map((l) => l.field))
   for (const [f, x] of duelLines) {
     if (!want.has(f)) {
@@ -627,35 +749,79 @@ function setDuelLines(list: DuelLine[]) {
       duelLines.delete(f)
     }
   }
+  const touchMode = lineEditor.touch && !duel.play?.revealed
   for (const spec of list) {
-    // keep the line under the pointer where the user is dragging it
-    const price = duelDrag?.field === spec.field && duelDrag.moved ? duelDrag.price : spec.price
-    const opts = {
-      price,
-      color: spec.color,
-      lineWidth: (spec.field === 'entry' ? 2 : 1) as 1 | 2,
-      lineStyle: spec.solid ? LineStyle.Solid : LineStyle.Dashed,
-      axisLabelVisible: true,
-      title: spec.drag ? `${spec.title}  ⇕` : spec.title,
-    }
+    const opts = touchMode
+      ? {
+          price: spec.price,
+          color: spec.active ? spec.color : alpha(spec.color, 0.55),
+          lineWidth: (spec.active ? 2 : 1) as 1 | 2,
+          lineStyle: spec.active ? LineStyle.Solid : LineStyle.Dotted,
+          axisLabelVisible: false,
+          title: spec.title,
+        }
+      : {
+          price: spec.price,
+          color: spec.color,
+          lineWidth: 1 as const,
+          lineStyle: spec.solid ? LineStyle.Solid : LineStyle.Dashed,
+          axisLabelVisible: false,
+          title: spec.title,
+        }
     const x = duelLines.get(spec.field)
     if (x) {
       x.line.applyOptions(opts)
       x.spec = spec
     } else duelLines.set(spec.field, { line: candles.createPriceLine(opts), spec })
   }
+  lineEditor.sync()
+  lineLook.refresh()
 }
 
-// dragging the order / SL / TP lines, and a plain click that sets a limit/stop price
-let duelDrag: { field: LineField; startY: number; moved: boolean; price: number } | null = null
-let duelPress: { x: number; y: number } | null = null
+/** pane x of the candle that holds UTC time t, null when it is not loaded */
+function xOfTime(t: number): number | null {
+  let i = shown.length - 1
+  while (i >= 0 && shown[i].time > t) i--
+  return i < 0 ? null : chart.timeScale().logicalToCoordinate(i as Logical)
+}
+
+const lineLook = new LineLook({
+  labels: () => {
+    const last = shown[shown.length - 1]
+    const out: LineLabel[] = bidLine.options().lineVisible && last ? [{ price: last.close, color: '#f0f0f5' }] : []
+    if (duelBars) {
+      for (const { line, spec } of duelLines.values())
+        out.push({ price: line.options().price, color: line.options().color, title: spec.title, key: spec.field, drag: spec.drag && !lineEditor.touch && !duel.play?.revealed })
+    } else if (replay) out.push(...trade.look().labels)
+    return out
+  },
+  zones: () => {
+    if (!duelBars) return replay ? trade.look().zones.map((z) => ({ ...z, x: xOfTime(z.t) })) : []
+    const at = (k: LineField) => duelLines.get(k)?.line.options().price ?? null
+    const entry = at('entry')
+    return entry === null || duel.play?.revealed ? [] : [{ x: xOfTime(Infinity), entry, sl: at('sl'), tp: at('tp') }]
+  },
+  fmt: (p) => fmt(p),
+  handleY: () => {
+    const h = chartWrap.querySelector<HTMLElement>('.ol-handle:not([hidden])')
+    return h ? h.offsetTop + 22 : null
+  },
+})
+candles.attachPrimitive(lineLook)
+trade.labelAt = (x, y) => lineLook.at(x, y)
+
+// dragging the order / SL / TP lines (mouse: direct relative drag; touch: tap only selects, handle drags)
+let duelDrag: { field: LineField; pointerId: number; downY: number; armY: number; startPrice: number; moved: boolean } | null = null
+let duelTap: { field: LineField; x: number; y: number; t: number; pointerId: number } | null = null
 
 function duelLocal(e: PointerEvent) {
   const r = chartEl.getBoundingClientRect()
   return { x: e.clientX - r.left, y: e.clientY - r.top, inPane: e.clientY - r.top <= chart.panes()[0].getHeight() && e.clientX - r.left <= r.width }
 }
 
-function duelHit(y: number, slop = 8): LineField | null {
+function duelHit(x: number, y: number, slop = 8): LineField | null {
+  const label = duelLines.get(lineLook.at(x, y) as LineField)
+  if (label?.spec.drag) return label.spec.field
   let best: { f: LineField; d: number } | null = null
   for (const [f, x] of duelLines) {
     if (!x.spec.drag) continue
@@ -671,19 +837,33 @@ function duelHit(y: number, slop = 8): LineField | null {
 chartWrap.addEventListener(
   'pointerdown',
   (e) => {
-    if (!duelBars || !duel.play || duel.play.revealed || e.button !== 0 || pickResolve) return
+    if (lineEditor.owns(e.target)) return
+    if (!duelBars || !duel.play || duel.play.revealed || duel.play.submitting || e.button !== 0 || pickResolve) return
+    // buttons over the chart keep their own clicks, even where a line runs behind them
+    if (!chartEl.contains(e.target as Node)) return
     const { x, y, inPane } = duelLocal(e)
     if (!inPane) return
-    const touch = e.pointerType === 'touch'
-    const f = duelHit(y, touch ? 18 : 8)
-    // on touch a line is grabbed only by its price label: a swipe anywhere else pans the chart
-    if (!f || (touch && x < chart.timeScale().width() - 90)) {
-      duelPress = { x, y }
+    const touch = e.pointerType === 'touch' || lineEditor.touch
+    if (touch) {
+      duelTap = null
+      if (!e.isPrimary) return
+      const f = duelHit(x, y, 20)
+      if (f) duelTap = { field: f, x: e.clientX, y: e.clientY, t: e.timeStamp, pointerId: e.pointerId }
       return
     }
+    if (!e.isPrimary) return
+    const f = duelHit(x, y, 8)
+    if (!f) return
     e.stopPropagation()
     e.preventDefault()
-    duelDrag = { field: f, startY: y, moved: false, price: duelLines.get(f)!.line.options().price }
+    duelDrag = {
+      field: f,
+      pointerId: e.pointerId,
+      downY: y,
+      armY: y,
+      startPrice: duelLines.get(f)!.line.options().price,
+      moved: false,
+    }
     try {
       chartWrap.setPointerCapture(e.pointerId)
     } catch {
@@ -696,57 +876,82 @@ chartWrap.addEventListener(
 chartWrap.addEventListener(
   'pointermove',
   (e) => {
-    if (!duelBars || !duel.play || duel.play.revealed) return
-    const { y } = duelLocal(e)
+    if (lineEditor.owns(e.target)) return
+    if (duelTap && e.pointerId === duelTap.pointerId && Math.hypot(e.clientX - duelTap.x, e.clientY - duelTap.y) > 10) {
+      duelTap = null
+    }
+    if (!duelBars || !duel.play || duel.play.revealed || duel.play.submitting) {
+      if (duelDrag) abortDuelDrag()
+      return
+    }
+    const { x, y } = duelLocal(e)
     const d = duelDrag
     if (!d) {
-      if (e.pointerType === 'touch') return
-      const f = duelHit(y)
+      if (e.pointerType === 'touch' || lineEditor.touch) return
+      const f = duelHit(x, y, 8)
       if (f) chartWrap.style.cursor = 'ns-resize'
       else if (chartWrap.style.cursor === 'ns-resize') chartWrap.style.cursor = ''
       return
     }
+    if (e.pointerId !== d.pointerId) return
     e.stopPropagation()
-    if (!d.moved && Math.abs(y - d.startY) < 3) return
-    d.moved = true
-    const p = candles.coordinateToPrice(y)
-    if (p === null) return
-    d.price = Math.round(p * 100) / 100
-    duel.dragLine(d.field, d.price)
+    if (!d.moved) {
+      if (Math.abs(y - d.downY) < 4) return
+      d.moved = true
+      d.armY = y
+      lineEditor.push()
+    }
+    const pArm = candles.coordinateToPrice(d.armY)
+    const pCur = candles.coordinateToPrice(y)
+    if (pArm !== null && pCur !== null && Number.isFinite(pArm) && Number.isFinite(pCur)) {
+      duel.dragLine(d.field, d.startPrice + (pCur - pArm))
+    }
   },
   true,
 )
 chartWrap.addEventListener(
   'pointerup',
   (e) => {
-    const press = duelPress
-    duelPress = null
-    if (duelDrag) {
-      e.stopPropagation()
-      const d = duelDrag
-      duelDrag = null
-      if (chartWrap.hasPointerCapture(e.pointerId)) chartWrap.releasePointerCapture(e.pointerId)
-      chart.applyOptions({ handleScroll: true, handleScale: true })
-      if (d.moved) duel.dragLine(d.field, d.price)
-      return
+    if (lineEditor.owns(e.target)) return
+    const tap = duelTap
+    if (tap && e.pointerId === tap.pointerId) {
+      duelTap = null
+      if (duelBars && duel.play && !duel.play.revealed && !duel.play.submitting && e.timeStamp - tap.t < 450) {
+        duel.pickLine(tap.field)
+      }
     }
-    // a click that did not pan the chart and is not drawing: price for a limit/stop order
-    if (!press || !duelBars || drawings.tool !== 'cursor') return
-    const { x, y } = duelLocal(e)
-    if (Math.hypot(x - press.x, y - press.y) > 4 || drawings.hitAt(x, y)) return
-    const p = candles.coordinateToPrice(y)
-    if (p !== null) duel.chartClick(p)
+    const d = duelDrag
+    if (!d || e.pointerId !== d.pointerId) return
+    e.stopPropagation()
+    const moved = d.moved
+    abortDuelDrag()
+    if (moved) lineEditor.trim()
   },
   true,
 )
 
+// the scale holds still while a line is dragged; once the pointer lifts, bring every level back into view
+// (capture: the drag handlers stop the event)
+for (const ev of ['pointerup', 'pointercancel'] as const) {
+  window.addEventListener(
+    ev,
+    () => {
+      if (!duelBars) return
+      setTimeout(() => duelBars && duel.play && !duel.play.revealed && fitDuelLines([...duelLines.values()].map((x) => x.line.options().price)))
+    },
+    true,
+  )
+}
+
 // the browser took the touch back mid-drag: drop it, the draft still holds the last good price
 chartWrap.addEventListener('pointercancel', (e) => {
-  duelPress = null
-  if (!duelDrag) return
-  duelDrag = null
-  if (chartWrap.hasPointerCapture(e.pointerId)) chartWrap.releasePointerCapture(e.pointerId)
-  chart.applyOptions({ handleScroll: true, handleScale: true })
+  if (lineEditor.owns(e.target)) return
+  if (duelTap && e.pointerId === duelTap.pointerId) duelTap = null
+  if (duelDrag && e.pointerId === duelDrag.pointerId) {
+    const moved = duelDrag.moved
+    abortDuelDrag()
+    if (moved) lineEditor.trim()
+  }
 })
 
 /** A store over fixed bars (duel snapshot): no chunks, never loads. */
@@ -776,10 +981,15 @@ function setDuelUI(on: boolean) {
   drawings.setDigits(d)
   duelPanelEl.hidden = !on
   if (!on) duelQuickEl.hidden = true
-  for (const el of [gotoInput, gotoForm.querySelector('button')!, replayBtn, btBtn, mq5Btn]) (el as HTMLButtonElement).disabled = on
+  $('strip').hidden = on
+  $('duel-strip').hidden = !on
+  $('tb-note').textContent = on && !TOUCH ? 'Drag a line to move it. Ctrl+Z undoes.' : ''
+  document.querySelector<HTMLElement>('.app a[aria-current]')?.removeAttribute('aria-current')
+  document.querySelectorAll('.app nav a')[on ? 2 : 1].setAttribute('aria-current', 'page')
+  for (const el of [gotoInput, gotoForm.querySelector('button')!, replayBtn, viewBtn, btBtn, mq5Btn]) if (el) (el as HTMLButtonElement).disabled = on
 }
 
-const duel = new DuelUI(duelPanelEl, duelQuickEl, {
+duel = new DuelUI(duelPanelEl, duelQuickEl, $('duel-strip'), {
   requireLogin: () => account.requireLogin(),
   enter: (bars, hardcore) => {
     if (replay) {
@@ -790,8 +1000,7 @@ const duel = new DuelUI(duelPanelEl, duelQuickEl, {
       replay = null
       setReplayUI(false)
     }
-    if (btOpen()) setBacktest(false)
-    if (mq5Open()) setMq5(false)
+    closeDevPanels()
     if (!duelBars) {
       savedDrawings = drawings.drawings
       savedTF = tf
@@ -807,7 +1016,7 @@ const duel = new DuelUI(duelPanelEl, duelQuickEl, {
     syncTFButtons()
     store = duelStore(tf)
     render()
-    showLatest(Math.min(currentSpan(), 160))
+    showLatest(Math.min(currentSpan(), SPAN))
   },
   update: () => {
     store.bars = duelBars![tf]
@@ -816,6 +1025,7 @@ const duel = new DuelUI(duelPanelEl, duelQuickEl, {
   exit: () => {
     duelBars = null
     duelMarks = []
+    fitDuelLines([])
     setDuelLines([])
     duelMarkersApi.setMarkers([])
     setDuelUI(false)
@@ -828,16 +1038,21 @@ const duel = new DuelUI(duelPanelEl, duelQuickEl, {
       store = new SeriesStore(manifest, tf)
       await store.loadAround(null)
       render()
-      showLatest(160)
+      showLatest(SPAN)
     })
   },
   setLines: (l) => setDuelLines(l),
+  fitLines: fitDuelLines,
   setMarkers: (m) => {
     duelMarks = m
     syncDuelMarkers()
   },
   pickPrice: pickChartPrice,
   menuAtPick: (items) => openMenu(lastPickTap.x, lastPickTap.y, items.map((x) => ({ ...x, hint: 'order' }))),
+  isTouch: () => lineEditor.touch,
+  openMenu: (x, y, items) => openMenu(x, y, items),
+  pushUndo: () => lineEditor.push(),
+  trimUndo: () => lineEditor.trim(),
 })
 
 function endPricePick(p: number | null) {
@@ -852,6 +1067,7 @@ function endPricePick(p: number | null) {
 chartWrap.addEventListener(
   'pointerdown',
   (e) => {
+    if (lineEditor.owns(e.target)) return
     if (!pickResolve || e.button !== 0) return
     const rect = chartEl.getBoundingClientRect()
     if ((e.target as HTMLElement).closest('#price-pick')) {
@@ -863,7 +1079,7 @@ chartWrap.addEventListener(
     lastPickTap = { x: e.clientX, y: e.clientY }
     e.stopPropagation()
     e.preventDefault()
-    endPricePick(price === null ? null : Math.round(price * 100) / 100)
+    endPricePick(price === null ? null : Number(price.toFixed(digits())))
   },
   true,
 )
@@ -941,13 +1157,14 @@ function render(opts: { incremental?: boolean } = {}) {
   drawings.refresh()
   updateLegend()
   updateStatus()
+  if (!duelBars) ws.strip({ bars: shown, replay: !!replay, hideDate: hideDate(), fmt })
   if (replay) {
     trade.refresh()
     updateClock()
   } else {
     syncBtMarkers()
     syncMq5Markers()
-    mq5Overlay.refresh()
+    mq5Overlay?.refresh()
   }
   if (duelBars) syncDuelMarkers()
 }
@@ -958,9 +1175,8 @@ const fmt = (n: number) => px(n)
 function updateQuoteLines() {
   const last = shown[shown.length - 1]
   const show = look.bidAsk && !!last && (replay || duelBars ? true : store.atLatest)
-  const bidColor = last && last.close >= last.open ? look.up : look.down
-  bidLine.applyOptions({ price: last?.close ?? 0, color: bidColor, lineVisible: show, axisLabelVisible: show })
-  askLine.applyOptions({ price: last ? last.close + last.spread : 0, lineVisible: show, axisLabelVisible: show })
+  bidLine.applyOptions({ price: last?.close ?? 0, color: '#f0f0f5', lineVisible: show })
+  askLine.applyOptions({ price: last ? last.close + last.spread : 0, color: 'rgba(76, 140, 255, 0.6)', lineVisible: show })
 }
 
 function updateLegend(param?: MouseEventParams<Time>) {
@@ -979,28 +1195,25 @@ function updateLegend(param?: MouseEventParams<Time>) {
   const wall = displayTime(b.time)
   const when = hideTime() ? '' : hideDate() ? (tf === 'D1' ? '' : formatWall(wall).slice(11)) : formatWall(wall, tf !== 'D1')
   legendEl.innerHTML = [
-    `<span><b>${duelBars ? 'DUEL' : manifest.symbol}</b> · ${tf}${when ? ` · ${when}` : ''}</span>`,
+    `<span><b>${duelBars ? 'DUEL' : manifest.symbol} ${tf}</b>${when ? ` <span class="k when">${when}</span>` : ''}</span>`,
     `<span><span class="k">O</span>${fmt(b.open)}</span>`,
     `<span><span class="k">H</span>${fmt(b.high)}</span>`,
     `<span><span class="k">L</span>${fmt(b.low)}</span>`,
     `<span><span class="k">C</span><span class="${cls}">${fmt(b.close)}</span></span>`,
-    `<span><span class="k">Ask</span><span class="ask">${fmt(b.close + b.spread)}</span></span>`,
     `<span class="${cls}">${chg >= 0 ? '+' : ''}${fmt(chg)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)</span>`,
     `<span><span class="k">Vol</span>${b.volume.toLocaleString('en-US')}</span>`,
-    `<span><span class="k">Spread</span>${fmt(b.spread)}</span>`,
   ].join('')
 }
 
 function updateStatus() {
   const zoneLabel = ZONES.find((z) => z.id === zone)?.label ?? zone
   if (duelBars) {
-    statusInfo.textContent = `Duel ${tf} · prices normalised, date${duelHard ? ' and time' : ''} hidden · Ask = Bid + spread`
+    statusInfo.textContent = `Prices are rescaled so the market stays hidden. Date${duelHard ? ' and time' : ''} hidden too. Candles are Bid.`
     return
   }
   if (replay) {
     statusInfo.textContent =
-      `Replay ${tf} · ${hideDate() ? 'dates hidden' : `from ${formatWall(shift(replay.startTime))}`} · ` +
-      `candle price = Bid, Ask = Bid + spread`
+      `${hideDate() ? 'Dates hidden' : `Replay from ${formatWall(shift(replay.startTime))}`}. Candles are Bid, Ask is Bid plus spread.`
     return
   }
   const m1 = manifest.timeframes.M1
@@ -1008,9 +1221,8 @@ function updateStatus() {
   const from = formatWall(shift(m1[0].from), false)
   const to = formatWall(shift(m1[m1.length - 1].to), false)
   statusInfo.textContent =
-    `Data ${from} → ${to} · ${total.toLocaleString('en-US')} M1 candles · ` +
-    `loaded ${store.bars.length.toLocaleString('en-US')} ${tf} candles · zone ${tf === 'D1' ? 'NY 17:00 trading day' : zoneLabel} · ` +
-    `candle price = Bid, Ask = Bid + spread`
+    `${manifest.symbol} ${from} to ${to}, ${total.toLocaleString('en-US')} M1 candles. ` +
+    `${tf === 'D1' ? 'Days start 17:00 New York' : `Times in ${zoneLabel}`}. Candles are Bid.`
 }
 
 function showOverlay(html: string | null) {
@@ -1040,6 +1252,20 @@ function withBusy<T>(fn: () => Promise<T>): Promise<T | undefined> {
   return p
 }
 
+/** the time zone list, for menus on toolbars that have no room for it */
+const zoneItems = () =>
+  ZONES.map((z) => ({
+    label: `Time zone: ${z.label}`,
+    hint: z.id === zone ? 'on' : '',
+    act: () => {
+      zoneEl.value = z.id
+      zoneEl.dispatchEvent(new Event('change'))
+    },
+  }))
+
+/** candles in view at the start */
+const SPAN = innerWidth <= 640 ? 70 : isPhone() ? 120 : 160
+
 function setRange(center: number, span: number) {
   chart.timeScale().setVisibleLogicalRange({ from: center - span / 2, to: center + span / 2 })
 }
@@ -1051,7 +1277,7 @@ function showLatest(span: number) {
 
 function currentSpan() {
   const r = chart.timeScale().getVisibleLogicalRange()
-  return r ? Math.max(30, r.to - r.from) : 160
+  return r ? Math.max(30, r.to - r.from) : SPAN
 }
 
 async function switchTF(next: TF) {
@@ -1060,12 +1286,12 @@ async function switchTF(next: TF) {
     syncTFButtons()
     store = duelStore(next)
     render()
-    showLatest(Math.min(currentSpan(), 160))
+    showLatest(Math.min(currentSpan(), SPAN))
     return
   }
   const r = chart.timeScale().getVisibleLogicalRange()
   let centerT: number | null = null
-  let span = 160
+  let span = SPAN
   let followLatest = true
   if (store && r) {
     centerT = store.timeOfIndex((r.from + r.to) / 2)
@@ -1171,24 +1397,25 @@ const replayHelp = document.createElement('div')
 replayHelp.className = 'replay-help'
 replayHelp.hidden = true
 replayHelp.innerHTML = `
-  <h3>How replay works</h3>
   <ol>
     ${TOUCH
-      ? '<li><b>Play</b> candles with ▶ or step one at a time with ⏭. Set the speed next to it.</li>'
-      : '<li><b>Play</b> candles one by one with ▶ (<kbd>Space</kbd>) or <b>Step</b> (<kbd>Shift</kbd>+<kbd>→</kbd>). Set the speed next to it.</li>'}
-    <li><b>Open a position</b> with SELL / BUY on the chart. For a limit/stop order tap <b>Limit / Stop</b> then the price, or ${TOUCH ? 'hold your finger on' : 'right-click'} the chart at that price.</li>
-    <li><b>SL and TP</b>: ${TOUCH ? 'drag the position line by its price label on the right edge (a swipe anywhere else moves the chart), or tap the line' : 'drag the position line up or down on the chart, or click the line'} and choose Set SL/TP. Every line can be dragged.</li>
-    <li><b>Done</b>: Save to continue later, Exit replay to go back to the normal chart. History and stats are in the panel.</li>
+      ? '<li><b>Play</b> runs the candles, <b>Step</b> shows one more. Set the speed next to them.</li>'
+      : '<li><b>Play</b> (<kbd>Space</kbd>) runs the candles, <b>Step</b> (<kbd>Shift</kbd>+<kbd>→</kbd>) shows one more.</li>'}
+    <li><b>Order</b> from the ticket: stop loss, size, then SELL or BUY. Or ${TOUCH ? 'hold your finger on' : 'right-click'} the chart for a limit or stop at that price.</li>
+    <li><b>Lines</b> on the chart are your levels. ${TOUCH ? 'Tap one, then drag its handle.' : 'Drag one to move it, click it for more.'}</li>
+    <li><b>Leave</b> any time. The session stays in this browser, or save it to your account.</li>
   </ol>
   <button type="button" data-help="close">Got it</button>`
-chartWrap.append(replayHelp)
+$('dock').append(replayHelp)
 replayHelp.addEventListener('click', (e) => {
   if ((e.target as HTMLElement).closest('[data-help="close"]')) replayHelp.hidden = true
 })
 
 function showReplayHelp(force = false) {
-  if (!force && load<boolean>(HELP_KEY, false)) return
+  if (!force && (load<boolean>(HELP_KEY, false) || isPhone())) return
   replayHelp.hidden = false
+  ws.toggleDock(true)
+  if (isPhone()) ws.sheet('d')
   save(HELP_KEY, true)
 }
 
@@ -1198,16 +1425,21 @@ function setReplayUI(on: boolean) {
   replayBar.hidden = !on
   tradeEl.hidden = !on
   $('replay-quick').hidden = !on
+  $('dock').hidden = !on
+  $('msheet').hidden = !on
+  ws.sheet('')
   replayBtn.setAttribute('aria-pressed', String(on))
+  viewBtn.setAttribute('aria-pressed', String(!on))
+  modeSel.value = on ? 'replay' : 'view'
+  savedAt = ''
+  syncSaveState()
   for (const el of [gotoInput, gotoForm.querySelector('button')!, $('latest')]) (el as HTMLButtonElement).disabled = on
-  const hide = replayBar.querySelector<HTMLInputElement>('[data-r="hide"]')!
-  hide.checked = hideDate()
   syncPlayButton()
 }
 
 function syncPlayButton() {
   const b = replayBar.querySelector<HTMLButtonElement>('[data-r="play"]')!
-  b.innerHTML = playing ? '⏸ <span class="rb-label">Pause</span>' : '▶ <span class="rb-label">Play</span>'
+  b.innerHTML = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="${playing ? 'M2 1h3v10H2zM7 1h3v10H7z' : 'M2 0l10 6-10 6z'}" /></svg>`
   b.setAttribute('aria-label', playing ? 'Pause' : 'Play')
   b.title = playing ? 'Pause (Space)' : 'Play (Space)'
 }
@@ -1382,14 +1614,41 @@ function play() {
   void tick()
 }
 
+/** back to View: the session stays, but ask first */
+async function leaveReplay() {
+  if (!replay) return true
+  stopPlay()
+  const ok = await ask('Your session is kept.', { title: 'Leave replay?', ok: 'Leave replay', cancel: 'Stay' })
+  if (ok && replay) await exitReplay()
+  return ok
+}
+
+function setHideDate(on: boolean) {
+  if (!replay) return
+  replay.hideDate = on
+  chart.applyOptions({}) // re-run time formatters
+  render()
+  saveSession(true)
+}
+
 function buildReplayControls() {
+  viewBtn.addEventListener('click', () => {
+    if (picking) setPicking(false)
+    void leaveReplay()
+  })
+  modeSel.addEventListener('change', () => {
+    const want = modeSel.value
+    // the select follows the real mode, which changes only once the user agrees
+    modeSel.value = replay ? 'replay' : 'view'
+    ;(want === 'replay' ? replayBtn : viewBtn).click()
+  })
   replayBtn.addEventListener('click', () => {
-    if (replay) return void exitReplay()
-    if (btOpen()) setBacktest(false)
-    if (mq5Open()) setMq5(false)
+    if (replay) return
+    closeDevPanels()
     if (picking) return setPicking(false)
     const saved = load<ReplaySession | null>(KEY.replay, null)
     if (!saved) return setPicking(true)
+    modeSel.value = 'view'
     void ask('Positions, orders and history from your last session are still saved.', { title: 'Resume replay?', ok: 'Resume', cancel: 'New session' }).then((ok) =>
       ok ? startReplay(saved.cursorTime, saved) : setPicking(true),
     )
@@ -1408,6 +1667,7 @@ function buildReplayControls() {
   chartWrap.addEventListener(
     'pointerdown',
     (e) => {
+      if (lineEditor.owns(e.target)) return
       if (!picking || e.button !== 0 || (e.target as HTMLElement).closest('.pick-bar, .legend-stack')) return
       const i = indexAtX(plotX(e))
       if (i === null) return
@@ -1457,24 +1717,18 @@ function buildReplayControls() {
         if (ok) void startReplay(from)
       })
     }
-    if (act === 'exit') void exitReplay()
-    if (act === 'save') void saveReplayToAccount()
-    if (act === 'help') replayHelp.hidden = !replayHelp.hidden
+    if (act === 'exit') void leaveReplay()
     if (act === 'more') {
       const r = (e.target as HTMLElement).closest('[data-r]')!.getBoundingClientRect()
-      const hide = replayBar.querySelector<HTMLInputElement>('[data-r="hide"]')!
-      openMenu(r.right, r.top - 8, [
-        {
-          label: hide.checked ? 'Show dates' : 'Hide dates',
-          act: () => {
-            hide.checked = !hide.checked
-            hide.dispatchEvent(new Event('change'))
-          },
-        },
-        { label: 'Save session', act: () => void saveReplayToAccount() },
-        { label: 'How replay works', act: () => (replayHelp.hidden = false) },
+      openMenu(r.right, r.bottom + 4, [
+        { label: hideDate() ? 'Show dates' : 'Hide dates', act: () => setHideDate(!hideDate()) },
+        { label: 'Save to account', act: () => void saveReplayToAccount() },
+        { label: 'How replay works', act: () => showReplayHelp(true) },
+        ...(innerWidth > 900 && !isPhone() ? [{ label: ws.sideShut ? 'Show side panel' : 'Hide side panel', hint: 'K', act: () => ws.toggleSide() }] : []),
         'sep',
-        { label: 'Exit replay', danger: true, act: () => void exitReplay() },
+        ...(!isPhone() && innerWidth <= 1360 ? [...zoneItems(), 'sep' as const] : []),
+        { label: 'Restart', act: () => replayBar.querySelector<HTMLButtonElement>('[data-r="restart"]')!.click() },
+        { label: 'Exit replay', danger: true, act: () => void leaveReplay() },
       ])
     }
   })
@@ -1484,14 +1738,6 @@ function buildReplayControls() {
     speed = Number(speedSel.value)
     save(KEY.speed, speed)
   })
-  replayBar.querySelector<HTMLInputElement>('[data-r="hide"]')!.addEventListener('change', (e) => {
-    if (!replay) return
-    replay.hideDate = (e.target as HTMLInputElement).checked
-    chart.applyOptions({}) // re-run time formatters
-    render()
-    saveSession(true)
-  })
-
   window.addEventListener('keydown', (e) => {
     const tag = (e.target as HTMLElement | null)?.tagName
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
@@ -1532,6 +1778,7 @@ function buildContextMenu() {
   }
   chartWrap.addEventListener('pointerdown', (e) => {
     cancelHold()
+    if (lineEditor.owns(e.target)) return
     if (e.pointerType !== 'touch' || picking || pickResolve) return
     const { clientX: x, clientY: y } = e
     hold = {
@@ -1631,6 +1878,7 @@ function syncTFButtons() {
   updateWatermark()
   drawings.setTF(tf)
   for (const b of tfsEl.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tf === tf))
+  tfSel.value = tf
 }
 
 function buildControls() {
@@ -1641,7 +1889,9 @@ function buildControls() {
     b.dataset.tf = t
     b.addEventListener('click', () => t !== tf && void switchTF(t))
     tfsEl.append(b)
+    tfSel.add(new Option(t, t))
   }
+  tfSel.addEventListener('change', () => void switchTF(tfSel.value as TF))
   syncTFButtons()
 
   for (const z of ZONES) zoneEl.add(new Option(z.label, z.id, false, z.id === zone))
@@ -1696,13 +1946,47 @@ function buildControls() {
   })
   chart.timeScale().subscribeVisibleLogicalRangeChange(onRangeChange)
   buildReplayControls()
-  btBtn.addEventListener('click', () => setBacktest(!btOpen()))
-  mq5Btn.addEventListener('click', () => setMq5(!mq5Open()))
+  btBtn?.addEventListener('click', () => void setBacktest(!btOpen()))
+  mq5Btn?.addEventListener('click', () => void setMq5(!mq5Open()))
+  // narrow toolbars: what does not fit
+  $('tb-more').addEventListener('click', (e) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    openMenu(r.right, r.bottom + 4, [
+      ...(isPhone()
+        ? [
+            {
+              label: 'Drawing tools',
+              hint: document.body.classList.contains('draw') ? 'on' : '',
+              act: () => void document.body.classList.toggle('draw'),
+            },
+            ...(duelBars ? [] : [{ label: 'Account', act: () => $('acct-btn').click() }]),
+          ]
+        : []),
+      ...(replay || duelBars
+        ? []
+        : [
+            {
+              label: 'Go to date…',
+              act: () =>
+                void askText('Date and time (YYYY-MM-DD HH:MM)', gotoInput.value.replace('T', ' ')).then((v) => {
+                  const t = v === null ? null : parseZoned(v.trim().replace(' ', 'T'), tf === 'D1' ? 'UTC' : zone)
+                  if (v !== null && t === null) toast('That is not a date. Example: 2024-03-08 14:30', 'bad')
+                  if (t !== null) void goTo(t)
+                }),
+            },
+            { label: 'Latest candle', act: () => void goLatest() },
+          ]),
+      ...(duelHard && duelBars ? [] : zoneItems()),
+      'sep',
+      { label: 'Chart settings…', act: openChartSettings },
+    ])
+  })
 }
 
 if (import.meta.env.DEV) {
   ;(window as unknown as Record<string, unknown>).__rc = {
     chart,
+    candles,
     getStore: () => store,
     getReplay: () => replay,
     getShown: () => shown,
@@ -1716,6 +2000,7 @@ if (import.meta.env.DEV) {
     getMq5: () => mq5,
     setMq5,
     duel,
+    lineEditor,
   }
 }
 
@@ -1731,6 +2016,7 @@ function buildSymbolPicker(list: SymbolInfo[]) {
       el.value = current().symbol
       return
     }
+    stopPlay()
     if (replay) saveSession(true)
     // every pair has its own drawings, replay session and price format: start the page fresh
     setCurrent(el.value)
@@ -1770,7 +2056,7 @@ async function boot() {
     return
   }
   render()
-  showLatest(160)
+  showLatest(SPAN)
   if (sessionStorage.getItem('rc.resumeReplay')) {
     // a replay from the account on another pair: the page reloaded onto that pair
     sessionStorage.removeItem('rc.resumeReplay')
@@ -1778,6 +2064,7 @@ async function boot() {
     if (s) void startReplay(s.cursorTime, s)
   }
   void account.init().then(() => {
+    syncSaveState()
     const q = new URLSearchParams(location.search)
     const play = q.get('play')
     const n = Number(q.get('round'))

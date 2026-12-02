@@ -10,7 +10,8 @@ type Tab = 'journal' | 'replays' | 'backtests' | 'account'
 const TABS: [Tab, string][] = [
   ['journal', 'Journal'],
   ['replays', 'Replay sessions'],
-  ['backtests', 'Backtest'],
+  // dev tool: saved ones stay in the database, production does not list them
+  ...(import.meta.env.DEV ? ([['backtests', 'Backtest']] as [Tab, string][]) : []),
   ['account', 'Account'],
 ]
 export const SETUPS = ['Breakout', 'Pullback', 'Reversal', 'Retest S/R', 'Range', 'Trend follow', 'News']

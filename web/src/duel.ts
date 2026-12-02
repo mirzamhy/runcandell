@@ -1,28 +1,33 @@
 /**
- * Playing a duel round on the chart: order panel on the right, BUY/SELL on the chart,
- * draggable order / SL / TP lines, the analysis timer, and the reveal. The lobby is duel.html.
+ * Playing a duel round on the chart: strip with the timer, decision panel on the right,
+ * draggable order / SL / TP lines, and the reveal. The lobby is duel.html.
  */
 import { duelApi, type DecideResult, type Snapshot } from './api'
 import { checkDecision, pendingTypeFor, type DuelOrderType } from './engine/duel'
+import { moveLine, type Levels, type LineField, type LineRule } from './engine/orderlines'
+import { type EditTarget } from './lineeditor'
 import { ask } from './shared/ask'
 import { toast } from './trade'
+import { EYES_SIGIL } from './home/mask'
+import { esc } from './shared/page'
 import type { Bar, TF } from './types'
 
-const fmtR = (r: number | null | undefined) => (r === null || r === undefined ? '–' : `${r > 0 ? '+' : ''}${r.toFixed(2)}R`)
-const cls = (n: number | null | undefined) => (!n ? '' : n > 0 ? 'pos' : 'neg')
+export type { LineField }
+
+const fmtR = (r: number | null | undefined) => (r === null || r === undefined ? '–' : `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(2)}R`)
+const cls = (n: number | null | undefined) => (!n ? '' : n > 0 ? 'up' : 'down')
 const REASON: Record<string, string> = {
   tp: 'Hit TP',
   sl: 'Hit SL',
   time: 'Time up',
-  skip: 'Skip',
-  timeout: 'Too late (skip)',
+  skip: 'Skipped',
+  timeout: 'Too late, counts as a skip',
   stopout: 'Stop-out',
   unfilled: 'Order not filled',
 }
 const TYPE: Record<DuelOrderType, string> = { market: 'Market', limit: 'Limit', stop: 'Stop' }
-const COLOR = { buy: '#4c8dff', sell: '#ef5350', sl: '#ef5350', tp: '#26a69a' }
+const COLOR = { buy: '#2fd4b0', sell: '#ff6b5e', sl: '#ff6b5e', tp: '#2fd4b0', pending: '#f5b84b' }
 const round2 = (x: number) => Math.round(x * 100) / 100
-const TOUCH = matchMedia('(pointer: coarse)').matches
 
 export interface DuelMarker {
   time: number
@@ -32,8 +37,6 @@ export interface DuelMarker {
   shape: 'arrowUp' | 'arrowDown' | 'circle'
 }
 
-export type LineField = 'entry' | 'sl' | 'tp'
-
 export interface DuelLine {
   field: LineField
   price: number
@@ -42,6 +45,7 @@ export interface DuelLine {
   solid: boolean
   /** can be dragged on the chart */
   drag: boolean
+  active?: boolean
 }
 
 export interface DuelHost {
@@ -53,10 +57,16 @@ export interface DuelHost {
   exit(): void
   setLines(l: DuelLine[]): void
   setMarkers(m: DuelMarker[]): void
+  /** keep these prices inside the chart's automatic price range */
+  fitLines(prices: number[]): void
   /** resolve with the price of the next click on the chart (null if cancelled) */
   pickPrice(label: string): Promise<number | null>
   /** a menu where the last price-pick tap landed */
   menuAtPick(items: { label: string; act: () => void }[]): void
+  isTouch(): boolean
+  openMenu(x: number, y: number, items: { label: string; hint?: string; act: () => void }[]): void
+  pushUndo?(): void
+  trimUndo?(): void
 }
 
 interface Draft {
@@ -77,30 +87,52 @@ interface Play {
   timer: number
   submitting: boolean
   revealed: DecideResult | null
+  note: string
+  /** seconds already announced to screen readers */
+  said: number
 }
 
 export class DuelUI {
   play: Play | null = null
+  private activeField: LineField = 'sl'
+  /** your R of the rounds played in this duel */
+  private results: number[] = []
 
   /**
    * @param panel right-hand order panel
    * @param quick BUY / SELL buttons on the chart
+   * @param strip round, results so far and the timer
    */
   constructor(
     private readonly panel: HTMLElement,
     private readonly quick: HTMLElement,
+    private readonly strip: HTMLElement,
     private readonly host: DuelHost,
   ) {
     panel.addEventListener('click', (e) => void this.onClick(e))
     quick.addEventListener('click', (e) => void this.onClick(e))
     panel.addEventListener('change', (e) => this.onInput(e))
+    panel.addEventListener('input', (e) => {
+      const t = e.target as HTMLTextAreaElement
+      if (this.play && t.matches('textarea')) this.play.note = t.value
+    })
     panel.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.target as HTMLElement).matches('input')) this.onInput(e)
     })
+    // phones: the order options cover the chart while open, a tap outside closes them
+    window.addEventListener('pointerdown', (e) => !panel.contains(e.target as Node) && this.setOpen(false), true)
+    window.addEventListener('keydown', (e) => e.key === 'Escape' && this.setOpen(false))
   }
 
   get active() {
     return !!this.play
+  }
+
+  /** phones only: show or hide the order options above the bottom bar */
+  private setOpen(on: boolean) {
+    if (this.panel.classList.contains('open') === on) return
+    this.panel.classList.toggle('open', on)
+    if (this.play && !this.play.revealed) this.sync()
   }
 
   /** the duel page: lobby, or one duel's VS screen and results */
@@ -131,10 +163,25 @@ export class DuelUI {
       timer: 0,
       submitting: false,
       revealed: null,
+      note: '',
+      said: Infinity,
     }
+    this.activeField = 'sl'
+    this.setOpen(false)
     this.host.enter(bars, snap.hardcore)
     this.host.setMarkers([])
+    this.renderStrip()
     this.render()
+    // the rounds already played (a missing list only leaves their pips empty)
+    const play = this.play
+    void duelApi
+      .list()
+      .then((l) => {
+        if (this.play !== play || play.revealed) return
+        this.results = (l.items.find((x) => x.code === code)?.results ?? []).slice(0, n - 1)
+        this.renderPips()
+      })
+      .catch(() => {})
     this.play.timer = window.setInterval(() => this.tick(), 250)
     this.tick()
   }
@@ -183,6 +230,7 @@ export class DuelUI {
       d.type = pendingTypeFor(this.play!.snap.cut, side, d.price)
     }
     Object.assign(d, this.bracket(this.entry()!, side))
+    this.activeField = d.type === 'market' ? 'sl' : 'entry'
     this.render()
   }
 
@@ -194,10 +242,23 @@ export class DuelUI {
     if (type === 'market') d.price = null
     else if (d.price === null || pendingTypeFor(this.play!.snap.cut, d.side, d.price) !== type) d.price = this.defaultPrice(d.side, type)
     this.moveBracket(before)
+    this.activeField = type === 'market' ? 'sl' : 'entry'
     this.render()
   }
 
-  /** set the order price (chart click, drag, input); limit vs stop follows from where it sits */
+  private placePending(side: 'buy' | 'sell', type: 'limit' | 'stop') {
+    const d = this.play!.draft
+    this.host.pushUndo?.()
+    d.side = side
+    d.type = type
+    d.price = this.defaultPrice(side, type)
+    Object.assign(d, this.bracket(d.price, side))
+    this.activeField = 'entry'
+    this.render()
+    this.host.trimUndo?.()
+  }
+
+  /** set the order price (menu, drag, input); limit vs stop follows from where it sits */
   private setPrice(price: number) {
     const p = this.play!
     const d = p.draft
@@ -227,21 +288,100 @@ export class DuelUI {
     if (d.tp !== null) d.tp = round2(d.tp + shift)
   }
 
-  /** a line was dragged on the chart */
+  private rule(): LineRule {
+    const p = this.play!
+    const d = p.draft
+    return {
+      side: d.side!,
+      type: d.type,
+      bid: this.bid(),
+      ask: this.ask(),
+      digits: 2,
+      minStop: this.stopDist(),
+    }
+  }
+
+  private levels(): Levels {
+    const d = this.play!.draft
+    return {
+      entry: this.entry(d)!,
+      sl: d.sl,
+      tp: d.tp,
+    }
+  }
+
+  private applyLevels(l: Levels) {
+    const d = this.play!.draft
+    if (d.type !== 'market') d.price = l.entry
+    d.sl = l.sl
+    d.tp = l.tp
+  }
+
+  /** a line was dragged or nudged on the chart */
   dragLine(field: LineField, price: number) {
     const p = this.play
-    if (!p || p.revealed || !p.draft.side) return
-    if (field === 'entry') return this.setPrice(price)
-    p.draft[field] = round2(price)
+    if (!p || p.revealed || p.submitting || !p.draft.side) return
+    const next = moveLine(this.levels(), field, price, this.rule())
+    this.applyLevels(next)
     this.sync()
   }
 
-  /** a plain click on the chart: sets the price of a limit/stop order */
-  chartClick(price: number) {
+  /** choose which line the touch handle edits */
+  pickLine(field: LineField) {
     const p = this.play
-    if (!p || p.revealed || p.submitting || !p.draft.side || p.draft.type === 'market') return false
-    this.setPrice(price)
-    return true
+    if (!p || p.revealed || p.submitting || !p.draft.side) return
+    const d = p.draft
+    if (field === 'entry' && d.type === 'market') return
+    if (field === 'tp' && d.tp === null) {
+      const e = this.entry()
+      if (e !== null) {
+        this.host.pushUndo?.()
+        const dir = d.side === 'buy' ? 1 : -1
+        const risk = d.sl !== null ? Math.abs(e - d.sl) : this.stopDist() * 2
+        d.tp = round2(e + dir * risk * 2)
+        this.activeField = field
+        this.render()
+        this.host.trimUndo?.()
+        return
+      }
+    }
+    this.activeField = field
+    this.sync()
+  }
+
+  refreshLines() {
+    if (this.play && !this.play.revealed) this.drawLines()
+  }
+
+  editTarget(): EditTarget | null {
+    const p = this.play
+    if (!p || p.revealed || p.submitting || !p.draft.side) return null
+    const d = p.draft
+    const side = d.side
+    if (!side) return null
+    const e = this.entry()
+    if (e === null) return null
+    if (d.type === 'market' && this.activeField === 'entry') this.activeField = 'sl'
+    const risk = d.sl === null ? 0 : Math.abs(e - d.sl)
+    return {
+      id: `duel:${p.code}:${p.snap.round}:${side}:${d.type}`,
+      active: this.activeField,
+      levels: { entry: e, sl: d.sl, tp: d.tp },
+      locked: d.type === 'market',
+      color: { entry: d.type === 'market' ? COLOR[side] : COLOR.pending, sl: COLOR.sl, tp: COLOR.tp },
+      label: (f) => {
+        if (f === 'entry') return e.toFixed(2)
+        if (f === 'sl') return d.sl === null ? 'Add' : '−1R'
+        if (d.tp === null) return 'Add'
+        return risk ? `+${(Math.abs(d.tp - e) / risk).toFixed(2)}R` : d.tp.toFixed(2)
+      },
+      pick: (f) => this.pickLine(f),
+      put: (f, price) => this.dragLine(f, price),
+      restore: (lv) => {
+        this.applyLevels(lv)
+        this.sync()
+      },
+    }
   }
 
   /** right-click menu entries at a price */
@@ -252,9 +392,12 @@ export class DuelUI {
     return (['buy', 'sell'] as const).map((side) => ({
       label: `${side === 'buy' ? 'Buy' : 'Sell'} ${pendingTypeFor(p.snap.cut, side, px)} at ${px.toFixed(2)}`,
       act: () => {
+        this.host.pushUndo?.()
         p.draft.side = side
         p.draft.sl = null
         this.setPrice(px)
+        this.activeField = p.draft.type === 'market' ? 'sl' : 'entry'
+        this.host.trimUndo?.()
       },
     }))
   }
@@ -268,51 +411,69 @@ export class DuelUI {
 
   // ---------- rendering ----------
 
+  private renderStrip() {
+    const p = this.play!
+    const s = p.snap
+    this.strip.innerHTML = `
+      <a class="back" href="/duel.html" aria-label="Back to duels"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></a>
+      <div class="pair"><span class="coin dc" aria-hidden="true">${EYES_SIGIL}</span><div><b>DUEL</b><span data-o="where">Round ${s.round} of ${s.rounds}, market hidden</span></div></div>
+      <div><span>Last price</span><b>${s.cut.close.toFixed(2)}</b></div>
+      <div class="pips" data-o="pips"></div>
+      <div class="tm"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5"/><circle data-o="arc" cx="18" cy="18" r="15.5" pathLength="100"/></svg><b data-o="timer"></b><span class="vh" role="status" data-o="say"></span></div>`
+    this.renderPips()
+  }
+
+  private renderPips() {
+    const p = this.play
+    const el = this.strip.querySelector('[data-o="pips"]')
+    if (!p || !el) return
+    el.innerHTML = Array.from({ length: p.snap.rounds }, (_, i) => {
+      const r = this.results[i]
+      if (r === undefined) return `<i class="${i + 1 === p.snap.round ? 'now' : ''}">${i + 1}</i>`
+      return `<i class="${cls(r)}" title="Round ${i + 1}: ${fmtR(r)}">${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(1)}</i>`
+    }).join('')
+  }
+
   private render() {
     const p = this.play
     if (!p) return
     if (p.revealed) return this.renderResult()
     const s = p.snap
     const d = p.draft
-    const seg = (t: DuelOrderType) => `<button type="button" data-b="type" data-v="${t}" aria-pressed="${d.type === t}">${TYPE[t]}</button>`
-    const field = (k: 'price' | 'sl' | 'tp', label: string, hint: string) => {
-      const v = d[k]
-      return `
-        <label class="dp-f" data-f="${k}">
-          <span>${label}<small data-o="${k}"></small></span>
-          <span class="dp-in">
-            <input type="number" step="0.01" inputmode="decimal" data-i="${k}" value="${v === null ? '' : v.toFixed(2)}" placeholder="${hint}" ${d.side ? '' : 'disabled'} />
-            <button type="button" class="dp-pick" data-b="pick" data-v="${k}" title="Click the chart to set ${label}" aria-label="Click the chart to set ${label}" ${d.side ? '' : 'disabled'}>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5" /><path d="M10 1v5M10 14v5M1 10h5M14 10h5" /></svg>
-            </button>
-            ${k === 'tp' && v !== null ? '<button type="button" class="dp-pick" data-b="clear-tp" title="No TP" aria-label="No TP">×</button>' : ''}
-          </span>
-        </label>`
-    }
+    const off = d.side ? '' : 'disabled'
+    const e = this.entry()
+    const rr = e !== null && d.sl !== null && d.tp !== null ? Math.abs(d.tp - e) / Math.abs(e - d.sl) : null
+    const field = (k: 'price' | 'sl' | 'tp', label: string, hint = '') =>
+      `<label class="f fi-${k}"><span class="h">${label}</span><span class="inp"><input type="number" step="0.01" inputmode="decimal" data-i="${k}" value="${d[k] === null ? '' : d[k]!.toFixed(2)}" placeholder="${hint}" ${off} /></span></label>`
     this.panel.innerHTML = `
-      <header class="dp-head">
-        <span class="dp-round">Round ${s.round}/${s.rounds}</span>
-        <span class="dp-timer" data-o="timer">--:--</span>
-      </header>
-      <div class="dp-bs">
-        <button type="button" class="sell" data-b="sell" aria-pressed="${d.side === 'sell'}"><small>SELL</small><b>${this.bid().toFixed(2)}</b></button>
-        <span class="dp-spread" title="Spread">${s.cut.spread.toFixed(2)}</span>
-        <button type="button" class="buy" data-b="buy" aria-pressed="${d.side === 'buy'}"><small>BUY</small><b>${this.ask().toFixed(2)}</b></button>
+      <h2>Round ${s.round} of ${s.rounds}</h2>
+      <p class="lead">What happens in the next 24 hours? One order, no changes after you lock it in.</p>
+      <div class="bs" role="group" aria-label="Side">
+        <button type="button" class="sell" data-b="sell" aria-pressed="${d.side === 'sell'}">Sell</button>
+        <button type="button" class="buy" data-b="buy" aria-pressed="${d.side === 'buy'}">Buy</button>
       </div>
-      <div class="dp-seg" role="group" aria-label="Order type">${seg('market')}${seg('limit')}${seg('stop')}</div>
-      ${d.type === 'market' ? '' : field('price', 'Order price', 'click chart')}
-      ${field('sl', 'Stop loss', 'required')}
-      ${field('tp', 'Take profit', 'optional')}
-      <div class="dp-rr" role="group" aria-label="Quick TP">
-        <span>TP</span>
-        ${[1, 1.5, 2, 3].map((r) => `<button type="button" data-b="rr" data-v="${r}" ${d.side ? '' : 'disabled'}>${r}R</button>`).join('')}
+      <div class="seg full oty" role="group" aria-label="Order type">${(['market', 'limit', 'stop'] as const)
+        .map((t) => `<button type="button" data-b="type" data-v="${t}" aria-pressed="${d.type === t}">${TYPE[t]}</button>`)
+        .join('')}</div>
+      ${d.type === 'market' ? '' : `${field('price', 'Order price')}<p class="qw">Not reached in 24 hours: 0R.</p>`}
+      <div class="two">${field('sl', 'Stop loss')}${field('tp', 'Target', 'none')}</div>
+      <div class="chips-r" role="group" aria-label="Target in R">
+        ${[1, 1.5, 2, 3].map((r) => `<button type="button" data-b="rr" data-v="${r}" aria-pressed="${rr !== null && Math.abs(rr - r) < 0.02}" ${off}>${r}R</button>`).join('')}
+        <button type="button" data-b="clear-tp" aria-pressed="${!!d.side && d.tp === null}" ${off}>None</button>
       </div>
-      <p class="dp-sum" data-o="sum"></p>
+      <div class="rs">
+        <div class="kv"><span>If the target is hit</span><b class="up" data-o="win"></b></div>
+        <div class="kv"><span>If the stop is hit</span><b class="down">−1.00R</b></div>
+        <div class="kv"><span>Stop distance, minimum ${s.minStop.toFixed(2)}</span><b data-o="dist"></b></div>
+      </div>
       <p class="dp-err" data-o="err" role="alert"></p>
-      <button type="button" class="dp-send ${d.side ?? ''}" data-b="send" data-o="send">Choose BUY or SELL</button>
-      <button type="button" class="dp-skip" data-b="skip">Skip round (0R)</button>
-      <p class="dp-help">${TOUCH ? 'Drag the order, SL and TP lines by their price label on the right edge. For a limit/stop order tap Limit / Stop, or hold your finger on the chart at that price.' : 'Drag the order, SL and TP lines on the chart. For a limit/stop order use Limit / Stop, or right-click the chart at that price.'} Minimum SL distance ${s.minStop.toFixed(2)}.</p>`
+      <label class="f nt"><span class="h">Why? <small>Optional, shown in your review</small></span><textarea maxlength="140" rows="2" placeholder="Reason for this trade">${esc(p.note)}</textarea></label>
+      <button type="button" class="btn opts" data-b="opts" data-o="opts"></button>
+      <button type="button" class="btn lock" data-b="send" data-o="send"></button>
+      <button type="button" class="btn sk" data-b="skip">Skip<span> this round</span></button>`
     this.sync()
+    // only here, not in sync(): the scale must hold still while a line is dragged
+    this.host.fitLines(d.side ? [e, d.sl, d.tp].filter((x): x is number => x !== null) : [])
   }
 
   /** everything that depends on the draft values, without rebuilding the panel */
@@ -333,22 +494,24 @@ export class DuelUI {
       const el = q(`[data-o="${k}"]`)
       if (el) el.textContent = t
     }
-    set('price', d.type === 'market' ? '' : ` · ${d.side === 'buy' ? 'Buy' : 'Sell'} ${d.type}`)
-    set('sl', risk !== null ? ` · 1R = ${risk.toFixed(2)}` : '')
-    set('tp', risk && d.tp !== null && e !== null ? ` · ${(Math.abs(d.tp - e) / risk).toFixed(2)}R` : '')
-    const pending = d.type !== 'market'
-    set(
-      'sum',
-      !d.side
-        ? 'Pick a direction first: the buttons above or on the chart.'
-        : `${d.side.toUpperCase()} ${TYPE[d.type].toUpperCase()} ${e === null ? '' : `at ${e.toFixed(2)}`}${pending ? '. If price never reaches the order before the run ends, the round scores 0R.' : '.'}`,
-    )
+    const rr = risk && d.tp !== null && e !== null ? Math.abs(d.tp - e) / risk : null
+    set('win', rr === null ? (d.side ? 'No target' : '–') : fmtR(rr))
+    set('dist', risk === null ? '–' : risk.toFixed(2))
     set('err', err ?? '')
+    for (const b of this.panel.querySelectorAll<HTMLElement>('[data-b="rr"]')) b.setAttribute('aria-pressed', String(rr !== null && Math.abs(rr - Number(b.dataset.v)) < 0.02))
     const send = q<HTMLButtonElement>('[data-o="send"]')
     if (send) {
       send.disabled = !d.side || !!err || p.submitting
-      send.className = `dp-send ${d.side ?? ''}`
-      send.textContent = !d.side ? 'Choose BUY or SELL' : `Send ${d.side.toUpperCase()} ${TYPE[d.type].toUpperCase()}`
+      send.className = `btn lock ${d.side ?? ''}`
+      send.textContent = !d.side ? 'Choose Sell or Buy' : `Lock in ${d.side}${d.type === 'market' ? '' : ` ${d.type}`}`
+    }
+    this.panel.classList.toggle('picked', !!d.side)
+    const opts = q('[data-o="opts"]')
+    if (opts) {
+      const open = this.panel.classList.contains('open')
+      opts.textContent = open ? 'Close' : `${TYPE[d.type]}, ${rr === null ? 'no target' : `${Math.round(rr * 100) / 100}R`}`
+      opts.setAttribute('aria-expanded', String(open))
+      opts.setAttribute('aria-label', open ? 'Close order options' : `Order options: ${opts.textContent}`)
     }
     this.renderQuick()
     this.drawLines()
@@ -362,12 +525,11 @@ export class DuelUI {
     }
     const d = p.draft
     this.quick.hidden = false
-    const hint = d.side && d.type !== 'market' && d.price === null ? '<span class="dq-hint">Click the chart for the order price</span>' : ''
     this.quick.innerHTML = `
       <button type="button" class="sell" data-b="sell" aria-pressed="${d.side === 'sell'}"><small>SELL</small>${this.bid().toFixed(2)}</button>
       <span class="dq-spread">${p.snap.cut.spread.toFixed(2)}</span>
       <button type="button" class="buy" data-b="buy" aria-pressed="${d.side === 'buy'}"><small>BUY</small>${this.ask().toFixed(2)}</button>
-      <button type="button" class="rq-pend" data-b="pend" title="Limit or stop order: ${TOUCH ? 'tap' : 'click'} the chart at its price">Limit / Stop</button>${hint}`
+      <button type="button" class="rq-pend" data-b="pend" title="Place a limit or stop order">Limit / Stop</button>`
   }
 
   private drawLines() {
@@ -376,19 +538,30 @@ export class DuelUI {
     const e = this.entry()
     if (!d.side || e === null) return this.host.setLines([])
     const risk = d.sl === null ? 0 : Math.abs(e - d.sl)
+    const pending = d.type !== 'market'
     const lines: DuelLine[] = [
       {
         field: 'entry',
         price: e,
-        title: `${d.side.toUpperCase()} ${d.type === 'market' ? 'MARKET' : d.type.toUpperCase()}`,
-        color: COLOR[d.side],
-        solid: d.type === 'market',
-        drag: true,
+        title: `${d.side === 'buy' ? 'Buy' : 'Sell'}${pending ? ` ${d.type}` : ''}`,
+        color: pending ? COLOR.pending : COLOR[d.side],
+        solid: !pending,
+        drag: pending,
+        active: this.activeField === 'entry',
       },
     ]
-    if (d.sl !== null) lines.push({ field: 'sl', price: d.sl, title: `SL −1R (${risk.toFixed(2)})`, color: COLOR.sl, solid: false, drag: true })
+    if (d.sl !== null)
+      lines.push({ field: 'sl', price: d.sl, title: 'Stop −1R', color: COLOR.sl, solid: false, drag: true, active: this.activeField === 'sl' })
     if (d.tp !== null)
-      lines.push({ field: 'tp', price: d.tp, title: `TP ${risk ? `+${(Math.abs(d.tp - e) / risk).toFixed(2)}R` : ''}`, color: COLOR.tp, solid: false, drag: true })
+      lines.push({
+        field: 'tp',
+        price: d.tp,
+        title: `Target ${risk ? `+${(Math.abs(d.tp - e) / risk).toFixed(2)}R` : ''}`,
+        color: COLOR.tp,
+        solid: false,
+        drag: true,
+        active: this.activeField === 'tp',
+      })
     this.host.setLines(lines)
   }
 
@@ -399,24 +572,25 @@ export class DuelUI {
     const o = res.outcome
     const last = s.round === s.rounds
     const type = (o.type ?? 'market') as DuelOrderType
-    const row = (k: string, v: string) => `<div><dt>${k}</dt><dd>${v}</dd></div>`
+    const row = (k: string, v: string, c = '') => `<div class="kv"><span>${k}</span><b class="${c}">${v}</b></div>`
     this.panel.innerHTML = `
-      <header class="dp-head"><span class="dp-round">Round ${s.round}/${s.rounds}</span><span class="dp-done">Done</span></header>
-      <div class="dp-res ${cls(o.r)}">
-        <b>${fmtR(o.r)}</b>
-        <span>${o.side === 'skip' ? 'Skip' : `${o.side.toUpperCase()} ${TYPE[type].toUpperCase()}`} · ${REASON[o.reason] ?? o.reason}</span>
-        ${res.symbol ? `<span class="dp-pair">This round's pair: <b>${res.symbol}</b></span>` : ''}
-      </div>
-      <dl class="dp-dl">
+      <h2>Round ${s.round} of ${s.rounds}</h2>
+      <b class="live ${cls(o.r)}">${fmtR(o.r)}</b>
+      <p class="lead">${o.side === 'skip' ? '' : `${o.side === 'buy' ? 'Buy' : 'Sell'}${type === 'market' ? '' : ` ${type}`}. `}${REASON[o.reason] ?? o.reason}.${res.symbol ? ` The market was <b>${res.symbol}</b>.` : ''}</p>
+      <div class="rs">
         ${o.price !== null && o.price !== undefined ? row('Order price', o.price.toFixed(2)) : ''}
         ${o.entry !== null ? row('Entry', o.entry.toFixed(2)) : ''}
         ${o.exit !== null ? row('Exit', o.exit.toFixed(2)) : ''}
-        ${o.sl !== null ? row('SL', o.sl.toFixed(2)) : ''}
-        ${o.tp !== null ? row('TP', o.tp.toFixed(2)) : ''}
-        ${res.totalR !== null ? row('Duel total', `<span class="${cls(res.totalR)}">${fmtR(res.totalR)}</span>`) : ''}
-      </dl>
-      <button type="button" class="dp-send next" data-b="${last ? 'summary' : 'next'}">${last ? 'See duel result' : `Round ${s.round + 1} →`}</button>
-      <button type="button" class="dp-skip" data-b="quit">Back to duels</button>`
+        ${o.sl !== null ? row('Stop loss', o.sl.toFixed(2)) : ''}
+        ${o.tp !== null ? row('Target', o.tp.toFixed(2)) : ''}
+        ${res.totalR !== null ? row('Duel total', fmtR(res.totalR), cls(res.totalR)) : ''}
+      </div>
+      <button type="button" class="btn pri lock" data-b="${last ? 'summary' : 'next'}">${last ? 'See duel result' : `Play round ${s.round + 1}`}</button>
+      <button type="button" class="btn sk" data-b="quit">Back to <span>the </span>duel</button>`
+    this.results[s.round - 1] = o.r
+    this.renderPips()
+    this.strip.querySelector<HTMLElement>('.tm')!.hidden = true
+    this.strip.querySelector('[data-o="where"]')!.textContent = `Round ${s.round} of ${s.rounds}${res.symbol ? `, ${res.symbol}` : ''}`
     this.quick.hidden = true
   }
 
@@ -424,10 +598,17 @@ export class DuelUI {
     const p = this.play
     if (!p || p.revealed) return
     const left = Math.max(0, (p.deadline - performance.now()) / 1000)
-    const el = this.panel.querySelector<HTMLElement>('[data-o="timer"]')
+    const el = this.strip.querySelector<HTMLElement>('[data-o="timer"]')
     if (el) {
-      el.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`
-      el.classList.toggle('low', left < 10)
+      const sec = Math.ceil(left)
+      el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+      el.parentElement!.classList.toggle('hot', left < 15)
+      this.strip.querySelector<SVGElement>('[data-o="arc"]')!.style.strokeDashoffset = String(100 - Math.min(100, (left / p.snap.analysisSec) * 100))
+      const mark = sec <= 10 ? 10 : sec <= 30 ? 30 : Infinity
+      if (mark < p.said) {
+        p.said = mark
+        if (sec > 0) this.strip.querySelector('[data-o="say"]')!.textContent = `${sec} seconds left`
+      }
     }
     if (left <= 0 && !p.submitting) {
       // time is up: send a valid order (the server still allows a few seconds), else skip
@@ -441,16 +622,32 @@ export class DuelUI {
     const el = e.target as HTMLInputElement
     const k = el.dataset.i as 'price' | 'sl' | 'tp' | undefined
     const p = this.play
-    if (!k || !p || p.revealed) return
-    const v = el.value.trim() === '' ? null : Number(el.value)
-    if (v !== null && !Number.isFinite(v)) return
-    if (k === 'price') {
-      if (v !== null) this.setPrice(v)
+    if (!k || !p || p.revealed || !p.draft.side) return
+    const raw = el.value.trim().replace(',', '.')
+    const v = raw === '' ? null : Number(raw)
+    if (v !== null && (!Number.isFinite(v) || v <= 0)) {
+      el.value = p.draft[k] === null ? '' : p.draft[k]!.toFixed(2)
       return
     }
-    p.draft[k] = v === null ? null : round2(v)
+    this.host.pushUndo?.()
+    if (v === null) {
+      if (k === 'tp') {
+        p.draft.tp = null
+        this.render()
+      } else {
+        el.value = p.draft[k] === null ? '' : p.draft[k]!.toFixed(2)
+      }
+      this.host.trimUndo?.()
+      return
+    }
+    const field: LineField = k === 'price' ? 'entry' : k
+    const next = moveLine(this.levels(), field, v, this.rule())
+    this.applyLevels(next)
+    const saved = p.draft[k]
+    el.value = saved === null ? '' : saved.toFixed(2)
     if (k === 'tp') this.render()
     else this.sync()
+    this.host.trimUndo?.()
   }
 
   private async onClick(e: Event) {
@@ -468,32 +665,46 @@ export class DuelUI {
       }
       return
     }
+    if (a === 'opts') this.setOpen(!this.panel.classList.contains('open'))
     if (a === 'buy' || a === 'sell') this.setSide(a)
     if (a === 'pend') {
-      const price = await this.host.pickPrice(`${TOUCH ? 'Tap' : 'Click'} the chart at the order price`)
+      if (this.host.isTouch()) {
+        const r = el.getBoundingClientRect()
+        const opts: ['buy' | 'sell', 'limit' | 'stop', string][] = [
+          ['buy', 'limit', 'Buy limit'],
+          ['buy', 'stop', 'Buy stop'],
+          ['sell', 'limit', 'Sell limit'],
+          ['sell', 'stop', 'Sell stop'],
+        ]
+        this.host.openMenu(
+          r.left,
+          r.bottom + 4,
+          opts.map(([side, type, label]) => ({
+            label,
+            hint: this.defaultPrice(side, type).toFixed(2),
+            act: () => this.placePending(side, type),
+          })),
+        )
+        return
+      }
+      const price = await this.host.pickPrice('Click the chart at the order price')
       if (price === null || this.play !== p || p.revealed) return
       this.host.menuAtPick(this.menuAt(price))
     }
     if (a === 'type') this.setType(v as DuelOrderType)
     if (a === 'rr' && p.draft.side && p.draft.sl !== null) {
+      this.host.pushUndo?.()
       const e0 = this.entry()!
       const risk = Math.abs(e0 - p.draft.sl)
       p.draft.tp = round2(e0 + (p.draft.side === 'buy' ? 1 : -1) * risk * Number(v))
-      this.sync()
+      this.render()
+      this.host.trimUndo?.()
     }
     if (a === 'clear-tp') {
+      this.host.pushUndo?.()
       p.draft.tp = null
       this.render()
-    }
-    if (a === 'pick') {
-      const k = v as 'price' | 'sl' | 'tp'
-      const price = await this.host.pickPrice(k === 'price' ? 'Click the chart for the order price' : `Click the chart for ${k.toUpperCase()}`)
-      if (price === null || this.play !== p || p.revealed) return
-      if (k === 'price') this.setPrice(price)
-      else {
-        p.draft[k] = round2(price)
-        this.render()
-      }
+      this.host.trimUndo?.()
     }
     if (a === 'send') await this.submit('order', false)
     if (a === 'skip' && (await ask('This round scores 0R.', { title: 'Skip this round?', ok: 'Skip' }))) await this.submit('skip', false)
@@ -505,7 +716,7 @@ export class DuelUI {
     const d = p.draft
     if (what === 'order') {
       const err = this.error()
-      if (!d.side || err) return toast(err ?? 'Choose BUY or SELL.', 'bad')
+      if (!d.side || err) return toast(err ?? 'Choose Sell or Buy.', 'bad')
     }
     p.submitting = true
     this.sync()
@@ -513,7 +724,7 @@ export class DuelUI {
       const res = await duelApi.decide(
         p.code,
         p.snap.round,
-        what === 'skip' ? { side: 'skip' } : { side: d.side!, type: d.type, price: d.type === 'market' ? null : d.price, sl: d.sl, tp: d.tp },
+        what === 'skip' ? { side: 'skip', note: p.note } : { note: p.note, side: d.side!, type: d.type, price: d.type === 'market' ? null : d.price, sl: d.sl, tp: d.tp },
       )
       clearInterval(p.timer)
       p.revealed = res
@@ -560,7 +771,7 @@ export class DuelUI {
             : { time: p.snap.cut.time, text: 'S', color: COLOR.sell, position: 'aboveBar', shape: 'arrowDown' },
         )
       if (o.exitTime !== null)
-        marks.push({ time: o.exitTime, text: fmtR(o.r), color: o.r >= 0 ? '#26a69a' : '#ef5350', position: o.side === 'buy' ? 'aboveBar' : 'belowBar', shape: 'circle' })
+        marks.push({ time: o.exitTime, text: fmtR(o.r), color: o.r >= 0 ? '#2fd4b0' : '#ff6b5e', position: o.side === 'buy' ? 'aboveBar' : 'belowBar', shape: 'circle' })
     }
     this.host.setMarkers(marks)
   }
@@ -571,6 +782,8 @@ export class DuelUI {
     clearInterval(p.timer)
     this.play = null
     this.panel.innerHTML = ''
+    this.strip.innerHTML = ''
+    this.results = []
     this.quick.innerHTML = ''
     this.quick.hidden = true
     this.host.exit()

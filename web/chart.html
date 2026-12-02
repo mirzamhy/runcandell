@@ -4,99 +4,134 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>duelcandle · Chart</title>
-    <meta name="theme-color" content="#0e0b1f" />
+    <meta name="theme-color" content="#08080b" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <header class="topbar">
-      <a class="home-btn" href="/" title="Back to the home page" aria-label="Back to the home page">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6" /></svg>
-      </a>
-      <a class="brand" href="/" title="Home"><span class="logo"></span>duelcandle</a>
-      <select class="symbol" id="symbol" aria-label="Pair"><option>XAUUSD</option></select>
-      <div class="tfs" id="tfs" role="group" aria-label="Timeframe"></div>
-      <div class="ind-wrap">
-        <button type="button" id="ind-btn" aria-haspopup="true" aria-expanded="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15l4-5 3 3 6-8" /></svg>
-          Indicators
-        </button>
-        <div class="ind-menu" id="ind-menu" hidden></div>
-      </div>
-      <button type="button" id="replay-btn" aria-pressed="false" title="Bar replay + paper trading">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4v12M8 5l9 5-9 5z" /></svg>
-        Replay
-      </button>
-      <button type="button" id="bt-btn" aria-pressed="false" title="Backtest an automated strategy">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16h14M5 13l3-4 3 2 4-6" /><circle cx="15" cy="5" r="1.4" /></svg>
-        Backtest
-      </button>
-      <button type="button" id="mq5-btn" aria-pressed="false" title="Review MT5/MQ5 trade history on chart">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15V5M9 15V9M14 15V4M16 16H3" /><circle cx="9" cy="6" r="1.5" /></svg>
-        <span class="mq5-lbl">MT5</span><span class="mq5-lbl-long"> Review</span>
-      </button>
-      <div class="spacer"></div>
-      <form class="goto" id="goto">
-        <input type="datetime-local" id="goto-input" aria-label="Go to date" />
-        <button type="submit">Go</button>
-      </form>
-      <button type="button" id="latest" title="Go to the latest candle">Latest</button>
-      <select id="zone" aria-label="Time zone"></select>
-      <button type="button" id="cs-btn" class="icon-btn" title="Chart settings: candle colours, background, grid, scale" aria-label="Chart settings">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6" /><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" /></svg>
-      </button>
+    <header class="app" id="app">
+      <a class="brand" href="/" aria-label="duelcandle home"><span class="logo"></span>duelcandle</a>
+      <nav aria-label="Pages">
+        <a href="/"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7.5L8 2.5l6 5V14H2zM6.5 14v-4h3v4" /></svg>Home</a>
+        <a href="/chart.html" aria-current="page"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5v2M4.5 10v3M2.5 3.5h4V10h-4zM11.5 3v3M11.5 12v2.5M9.5 6h4v6h-4z" /></svg>Chart</a>
+        <a href="/duel.html"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l9 9M14 2l-9 9M9 13l4-4M7 13L3 9M12 12l2 2M4 12l-2 2" /></svg>Duel</a>
+      </nav>
       <button type="button" id="acct-btn" class="acct-btn">Sign in</button>
     </header>
 
     <main class="workspace">
-      <!-- filled by src/drawtools.ts -->
-      <nav class="tools" id="tools" aria-label="Drawing tools"></nav>
-
-      <section class="chart-wrap">
-        <div class="legend-stack">
-          <div class="legend" id="legend"></div>
-          <div class="duel-quick" id="duel-quick" role="group" aria-label="Quick order" hidden></div>
-          <div class="duel-quick replay-quick" id="replay-quick" role="group" aria-label="Quick order" hidden></div>
-          <div class="chips" id="chips"></div>
+      <h1 class="vh">Chart</h1>
+      <section class="strip panel" id="strip" aria-label="Market">
+        <a class="back" href="/" aria-label="Back to home"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg></a>
+        <div class="pair"><span class="coin" id="coin" aria-hidden="true"></span><div><select class="symbol" id="symbol" aria-label="Pair"><option>XAUUSD</option></select><span id="pair-name"></span></div></div>
+        <div class="last"><b id="s-last"></b></div>
+        <div class="s-chg"><span>Day change</span><b id="s-chg"></b></div>
+        <div class="range" id="s-range"><i></i><div><span id="s-lo"></span><span id="s-hi"></span></div></div>
+        <div class="s-x"><span>Spread</span><b id="s-spread"></b></div>
+        <div class="s-x"><span>Session</span><b id="s-session"></b></div>
+        <div class="s-state"><span>Data</span><b id="s-state">Historical</b></div>
+        <div class="modes">
+          <div class="seg" role="group" aria-label="Mode">
+            <button type="button" id="view-btn" aria-pressed="true">View</button>
+            <button type="button" id="replay-btn" aria-pressed="false" title="Replay old candles and trade on paper">Replay</button>
+          </div>
         </div>
-        <div class="chart" id="chart"></div>
-        <div class="pane-layer" id="pane-chips"></div>
-        <div class="pick-dim" id="pick-dim" hidden></div>
-        <div class="pick-line" id="pick-line" hidden><span class="pick-tag"></span></div>
-        <div class="pick-line pick-mark" id="pick-mark" hidden><span class="pick-tag"></span></div>
-        <div class="pick-bar" id="pick-bar" role="dialog" aria-label="Choose the replay start" hidden>
-          <span class="pick-msg" id="pick-msg" aria-live="polite"></span>
-          <span class="pick-acts">
-            <button type="button" data-p="random" title="Random point (you can still move it)">Random</button>
-            <button type="button" data-p="cancel" title="Cancel (Esc)">Cancel</button>
-            <button type="button" data-p="start" class="primary" title="Start replay (Enter)" hidden>Start replay</button>
-          </span>
-        </div>
-        <div class="replay-bar" id="replay-bar" role="toolbar" aria-label="Replay controls" hidden>
-          <button type="button" data-r="restart" title="Restart from the start point" aria-label="Restart from the start point">⏮</button>
-          <button type="button" data-r="play" class="play">▶</button>
-          <button type="button" data-r="step" title="Step 1 candle (Shift+→)" aria-label="Step 1 candle">⏭ <span class="rb-label">Step</span></button>
-          <select data-r="speed" aria-label="Speed"></select>
-          <span class="clock" data-r="clock"></span>
-          <label class="hide-date" title="Hide dates"><input type="checkbox" data-r="hide" /> <span>Hide </span>dates</label>
-          <span class="spacer"></span>
-          <button type="button" data-r="help" title="How replay works" aria-label="How replay works">?</button>
-          <button type="button" data-r="save" title="Save the session to your account">Save</button>
-          <button type="button" data-r="more" class="rb-more" title="More" aria-label="More replay options">⋯</button>
-          <button type="button" data-r="exit" title="Exit replay" aria-label="Exit replay">✕<span class="rb-label"> Exit replay</span></button>
-        </div>
-        <div class="pick-bar" id="price-pick" hidden></div>
-        <div class="mq5-mini" id="mq5-mini" hidden></div>
-        <div class="overlay" id="overlay" hidden></div>
       </section>
+      <!-- filled by src/duel.ts during a round -->
+      <section class="strip panel" id="duel-strip" aria-label="Duel round" hidden></section>
+
+      <section class="cp panel" aria-label="Chart">
+        <div class="tb">
+          <div class="tfs" id="tfs" role="group" aria-label="Timeframe"></div>
+          <select class="sel" id="tf-sel" aria-label="Timeframe"></select>
+          <select class="sel" id="mode-sel" aria-label="Mode">
+            <option value="view">View</option>
+            <option value="replay">Replay</option>
+          </select>
+          <i class="sep"></i>
+          <div class="ind-wrap">
+            <button type="button" class="it" id="ind-btn" aria-haspopup="true" aria-expanded="false"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12l3.5-5 3 2.5L14 3M2 14.5h12" /></svg>Indicators</button>
+            <div class="ind-menu" id="ind-menu" hidden></div>
+          </div>
+          <div class="nav-acts">
+            <form class="goto" id="goto">
+              <input type="datetime-local" id="goto-input" aria-label="Go to date" />
+              <button type="submit">Go</button>
+            </form>
+            <button type="button" class="it" id="latest" title="Go to the latest candle">Latest</button>
+          </div>
+          <select id="zone" aria-label="Time zone"></select>
+          <button type="button" id="cs-btn" class="it ico" title="Chart settings: candle colours, background, grid, scale" aria-label="Chart settings">
+            <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5H9M13 4.5h1.5M1.5 11.5H3M7 11.5h7.5" /><circle cx="11" cy="4.5" r="2" /><circle cx="5" cy="11.5" r="2" /></svg>
+          </button>
+          <div class="rp" id="replay-bar" role="toolbar" aria-label="Replay controls" hidden>
+            <span class="clock" data-r="clock"></span>
+            <button type="button" data-r="play" class="play"></button>
+            <button type="button" class="it" data-r="step" title="Next candle (Shift + Right arrow)">Step</button>
+            <select data-r="speed" aria-label="Speed"></select>
+            <button type="button" class="it rp-x" data-r="restart" title="Restart from the start point">Restart</button>
+            <button type="button" class="it rp-x" data-r="exit">Exit replay</button>
+            <button type="button" class="it ico" data-r="more" title="Replay options" aria-label="Replay options">
+              <svg class="i dots" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg>
+            </button>
+          </div>
+          <button type="button" id="tb-more" class="it ico" title="More" aria-label="More chart options">
+            <svg class="i dots" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg>
+          </button>
+          <span class="tb-note" id="tb-note"></span>
+        </div>
+        <!-- filled by src/drawtools.ts -->
+        <nav class="tools" id="tools" aria-label="Drawing tools"></nav>
+        <div class="chart-wrap">
+          <div class="legend-stack">
+            <div class="legend" id="legend"></div>
+            <div class="duel-quick" id="duel-quick" role="group" aria-label="Quick order" hidden></div>
+            <div class="duel-quick replay-quick" id="replay-quick" role="group" aria-label="Quick order" hidden></div>
+            <div class="chips" id="chips"></div>
+          </div>
+          <div class="chart" id="chart"></div>
+          <div class="pane-layer" id="pane-chips"></div>
+          <div class="pick-dim" id="pick-dim" hidden></div>
+          <div class="pick-line" id="pick-line" hidden><span class="pick-tag"></span></div>
+          <div class="pick-line pick-mark" id="pick-mark" hidden><span class="pick-tag"></span></div>
+          <div class="pick-bar" id="pick-bar" role="dialog" aria-label="Choose the replay start" hidden>
+            <span class="pick-msg" id="pick-msg" aria-live="polite"></span>
+            <span class="pick-acts">
+              <button type="button" data-p="random" title="Random point (you can still move it)">Random</button>
+              <button type="button" data-p="cancel" title="Cancel (Esc)">Cancel</button>
+              <button type="button" data-p="start" class="primary" title="Start replay (Enter)" hidden>Start replay</button>
+            </span>
+          </div>
+          <div class="pick-bar" id="price-pick" hidden></div>
+          <div class="mq5-mini" id="mq5-mini" hidden></div>
+          <div class="overlay" id="overlay" hidden></div>
+        </div>
+      </section>
+
+      <section class="dock panel" id="dock" aria-label="Trades" hidden></section>
       <section class="bt" id="bt" aria-label="Backtest" hidden></section>
       <section class="bt mq5" id="mq5" aria-label="MT5 Trade Review" hidden></section>
       <aside class="trade" id="trade" aria-label="Paper trading" hidden></aside>
-      <aside class="duel-panel" id="duel-panel" aria-label="Duel order" hidden></aside>
+      <aside class="duel-panel panel dec" id="duel-panel" aria-label="Your decision" hidden></aside>
+      <div class="msheet" id="msheet" role="group" aria-label="Order" hidden></div>
+      <footer class="statusbar" id="status"></footer>
     </main>
 
-    <footer class="statusbar" id="status"></footer>
+    <dialog id="keys" class="keys-dialog" aria-labelledby="keys-h">
+      <h2 id="keys-h">Shortcuts</h2>
+      <dl>
+        <dt><kbd>Space</kbd></dt><dd>Play or pause the replay</dd>
+        <dt><kbd>Shift</kbd> <kbd>Right</kbd></dt><dd>Next candle</dd>
+        <dt><kbd>J</kbd></dt><dd>Show or hide the trades table</dd>
+        <dt><kbd>K</kbd></dt><dd>Show or hide the side panel</dd>
+        <dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo the last line you moved</dd>
+        <dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Duplicate the selected drawing</dd>
+        <dt><kbd>Del</kbd></dt><dd>Delete the selected drawing</dd>
+        <dt><kbd>?</kbd></dt><dd>This list</dd>
+      </dl>
+      <form method="dialog"><button class="btn">Close</button></form>
+    </dialog>
     <dialog id="ind-dialog" class="ind-dialog"></dialog>
     <dialog id="acct-dialog" class="acct-dialog" aria-label="Account"></dialog>
     <dialog id="jr-dialog" class="jr-dialog" aria-label="Trade journal"></dialog>
