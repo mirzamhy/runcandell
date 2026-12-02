@@ -1,0 +1,84 @@
+<!doctype html>
+<!-- Makes the .webp files in this folder. Copy to web/, run the Vite dev server and recv.py, open the page, call go() in the console, then delete the copy. -->
+<meta charset="utf-8"><title>render</title>
+<body style="background:#0b0620;color:#fff;margin:0;display:flex;flex-wrap:wrap;gap:8px"></body>
+<script type="module">
+import * as T from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { OUTLINE, EYE_R, EYE_L, MASK_W, MASK_H } from '/src/home/mask.ts'
+
+const cx = MASK_W / 2, cy = MASK_H / 2
+const cv = document.createElement('canvas')
+const R = new T.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true })
+R.toneMapping = T.ACESFilmicToneMapping
+const env = new T.PMREMGenerator(R).fromScene(new RoomEnvironment(), 0.04).texture
+
+function maskGeo() {
+  const v = ([x, y]) => new T.Vector2(x - cx, cy - y)
+  const s = new T.Shape(OUTLINE.map(v))
+  for (const e of [EYE_R, EYE_L]) s.holes.push(new T.Path(e.map(v)))
+  const g = new T.ExtrudeGeometry(s, { depth: 16, bevelEnabled: true, bevelThickness: 7, bevelSize: 5, bevelSegments: 4, curveSegments: 6 })
+  g.translate(0, 0, -8); g.scale(1 / cy, 1 / cy, 1 / cy)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, p.getZ(i) - x * x * .42 + Math.max(0, .18 - Math.abs(x) * .9) * (y < .5 ? 1 : .3)) }
+  g.computeVertexNormals(); return g
+}
+const geo = maskGeo()
+const gloss = (color, o = {}) => new T.MeshPhysicalMaterial({ color, roughness: .24, metalness: .35, clearcoat: 1, clearcoatRoughness: .12, envMapIntensity: .34, ...o })
+const VIO = () => gloss(0x5b34e8), DEEP = () => gloss(0x2b1a86), RED = () => gloss(0xd01528, { emissive: 0xff1a10, emissiveIntensity: .16 }), BLU = () => gloss(0x2448e0, { emissive: 0x2a5cff, emissiveIntensity: .2 }), TEAL = () => gloss(0x14b593), PALE = () => gloss(0xcabfff, { metalness: .6 })
+function mask(mat, eye = 0xffffff) {
+  const g = new T.Group(); g.add(new T.Mesh(geo, mat))
+  for (const s of [-1, 1]) { const b = new T.Mesh(new T.PlaneGeometry(.46, .26), new T.MeshBasicMaterial({ color: eye, toneMapped: false })); b.position.set(s * .25, -.03, -.02); b.rotation.y = s * .35; g.add(b) }
+  return g
+}
+const box = (w, h, d, m, r = .08) => new T.Mesh(new RoundedBoxGeometry(w, h, d, 5, r), m)
+function candle(h, wick, m) { const g = new T.Group(); g.add(box(.5, h, .5, m, .1)); const w = new T.Mesh(new T.CapsuleGeometry(.055, wick, 6, 16), m); g.add(w); return g }
+function scene(objs) {
+  const s = new T.Scene(); s.environment = env; s.environmentIntensity = .32
+  const l = (c, i, x, y, z) => { const d = new T.DirectionalLight(c, i); d.position.set(x, y, z); s.add(d) }
+  l(0xffffff, 1.5, 2.5, 4, 3); l(0x8a5cff, 9, -4, 2, -2); l(0x5f7bff, 7, 4, 1, -2); l(0x8a4dff, 1.1, -2, -3, 2)
+  s.add(...objs); return s
+}
+const put = (o, x, y, z, rx = 0, ry = 0, rz = 0, s = 1) => { o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.setScalar(s); return o }
+
+async function shot(name, s, W, H, dist, fov = 30, look = [0, 0, 0], from = [0, 0, 1], type = 'image/webp', q = .9) {
+  R.setPixelRatio(1); R.setSize(W, H, false)
+  const c = new T.PerspectiveCamera(fov, W / H, .1, 100); const f = new T.Vector3(...from).normalize().multiplyScalar(dist)
+  c.position.copy(f).add(new T.Vector3(...look)); c.lookAt(...look); R.render(s, c)
+  const url = cv.toDataURL(type, q); const im = new Image(); im.src = url; im.height = 220; document.body.append(im)
+  await fetch('http://127.0.0.1:5299/' + name, { method: 'POST', mode: 'no-cors', body: url })
+}
+const FR = `uniform float t; varying vec2 vUv;
+float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+float fbm(vec2 p){ float v = 0., a = .5; for (int i = 0; i < 6; i++) { v += a*n(p); p *= 2.03; a *= .5; } return v; }
+void main(){ vec2 uv = vUv; vec2 p = uv * vec2(3.2, 3.6); p.y -= t * 1.3; float q = fbm(p + fbm(p * 1.7 + t * .2));
+ float body = 1. - length((uv - vec2(.5, .4)) * vec2(1.9, 1.15));
+ float f = clamp(body * 1.5 + q * 1.15 - .78 - uv.y * .18, 0., 1.);
+ vec3 c = mix(vec3(.13, .04, .38), vec3(.42, .16, 1.), smoothstep(.05, .6, f)); c = mix(c, vec3(.72, .5, 1.), smoothstep(.75, 1., f));
+ f *= smoothstep(.0, .28, uv.y) * smoothstep(1., .66, uv.y); gl_FragColor = vec4(c * f * 1.15, 1.); }`
+function flame(t) { const s = new T.Scene(); s.add(new T.Mesh(new T.PlaneGeometry(4, 4.8), new T.ShaderMaterial({ uniforms: { t: { value: t } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: FR }))); return s }
+
+window.go = async () => {
+  document.body.innerHTML = ''
+  await shot('mask', scene([put(mask(RED(), 0xfff4f0), 0, 0, 0, .06, -.32, .03)]), 760, 940, 4.5)
+  await shot('maskred', scene([put(mask(RED(), 0xfff4f0), 0, 0, 0, .02, .42, 0)]), 460, 560, 4.5)
+  await shot('maskblue', scene([put(mask(BLU(), 0xeaf2ff), 0, 0, 0, .02, -.42, 0)]), 460, 560, 4.5)
+  await shot('flame', flame(3.4), 900, 1080, 8.97, 30, [0, 0, 0], [0, 0, 1], 'image/webp', .8)
+  await shot('c1', scene([put(candle(1.5, 2.3, VIO()), 0, 0, 0, .35, .6, -.45)]), 420, 460, 6.2)
+  await shot('c2', scene([put(candle(1.1, 2.1, RED()), 0, 0, 0, -.3, .5, .6)]), 360, 400, 6)
+  await shot('c3', scene([put(candle(.9, 2, TEAL()), 0, 0, 0, .5, .8, .35)]), 300, 340, 6)
+  // feature: two masks facing each other
+  await shot('fduel', scene([put(mask(RED(), 0xfff4f0), -.86, 0, 0, 0, .62, .05), put(mask(BLU(), 0xeaf2ff), .86, 0, 0, 0, -.62, -.05)]), 760, 520, 5.2)
+  const row = [[.7, 1.3, VIO(), -.3], [.5, 1.2, RED(), -.1], [.9, 1.6, VIO(), .15], [1.1, 1.8, TEAL(), .5], [.6, 1.2, VIO(), .9]]
+  await shot('fchart', scene(row.map(([h, w, m, y], i) => put(candle(h, w, m), (i - 2) * .72, y - .25, 0))), 760, 520, 6.2, 30, [0, .05, 0], [-.55, .35, 1])
+  await shot('fback', scene([.4, .75, .6, 1.1, 1.5].map((h, i) => put(box(.46, h, .46, i === 4 ? PALE() : i % 2 ? VIO() : DEEP(), .07), (i - 2) * .58, h / 2 - .75, 0))), 460, 360, 5.6, 30, [0, 0, 0], [-.6, .45, 1])
+  // journal: tilted pages with one small candle on top
+  const pg = [0, 1, 2].map(i => put(box(1.5, .09, 1.9, i === 2 ? PALE() : i ? VIO() : DEEP(), .04), i * .05, i * .16 - .4, -i * .05, 0, i * .12, 0))
+  await shot('fjour', scene([...pg, put(candle(.5, 1, RED()), .1, .5, 0, 0, .5, 0, .9)]), 460, 360, 5.4, 30, [0, .05, 0], [-.5, .62, 1])
+  await shot('fboard', scene([put(box(.85, 1.15, .85, VIO()), 0, -.35, 0), put(box(.85, .8, .85, DEEP()), -.9, -.525, 0), put(box(.85, .55, .85, DEEP()), .9, -.65, 0), put(mask(RED(), 0xfff4f0), 0, .68, .05, 0, -.25, 0, .42)]), 460, 360, 6, 30, [0, .05, 0], [-.45, .35, 1])
+  return 'ok'
+}
+window.ready = true
+</script>

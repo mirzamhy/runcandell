@@ -1,0 +1,118 @@
+<!-- CHART -->
+<main class="ws" id="ws" data-mode="replay" hidden>
+  <h1 class="vh">XAUUSD chart</h1>
+  <div class="strip panel">
+    <button class="ic back" data-go="home" aria-label="Back to home"><svg class="i"><use href="#left"/></svg></button>
+    <div class="pair"><svg class="coin" viewBox="0 0 32 32" aria-hidden="true"><use href="#gold"/></svg><div><b>XAUUSD</b><span>Gold / USD</span></div></div>
+    <div class="last"><b id="last"></b></div>
+    <div><span>Day change</span><b id="chg"></b></div>
+    <div class="range hl"><i id="rg"></i><div><span id="lo"></span><span id="hi"></span></div></div>
+    <div class="lg"><span>Spread</span><b id="spr"></b></div>
+    <div class="lg"><span>Session</span><b id="ses"></b></div>
+    <div class="modes"><div class="seg" role="group" aria-label="Mode"><button data-mo="view" aria-pressed="false">View</button><button data-mo="replay" aria-pressed="true">Replay</button></div></div>
+  </div>
+  <div class="left">
+    <section class="cp panel" aria-label="Chart">
+      <div class="tb"><div class="tfs" role="group" aria-label="Timeframe" id="tfs"></div><select id="tfm" class="sel" aria-label="Timeframe"></select><select id="mom" class="sel" aria-label="Mode"><option value="view">View</option><option value="replay">Replay</option></select><i class="sep"></i>
+        <div class="pop"><button class="it" id="indb" aria-expanded="false" aria-haspopup="true"><svg class="i"><use href="#fx"/></svg>Indicators <em id="indn"></em></button><div class="menu" id="indm" hidden></div></div>
+        <div class="rp" id="rp"><span class="clock" id="clock"></span><button class="play" id="play" aria-label="Play"><svg viewBox="0 0 12 12"><path d="M2 0l10 6-10 6z"/></svg></button><button class="it" id="step" title="Next candle (Right arrow)">Step</button><button class="it" id="spd" aria-label="Speed">5×</button><button class="it lg" id="rst">Restart</button><button class="it lg" data-mo="view">Exit replay</button></div></div>
+      <div class="tools" role="group" aria-label="Drawing tools" id="tools"></div>
+      <div class="cv"><div class="legend" id="legend"></div><canvas id="cv" role="img" aria-label="XAUUSD candles with the open position, stop loss and take profit"></canvas></div>
+    </section>
+    <section class="dock panel" id="dock" aria-label="Trades">
+      <div class="dh"><div role="tablist" aria-label="Trades" class="tabs" id="dtabs"></div><span class="sum" id="dsum"></span><button id="tog" aria-expanded="true">Hide</button></div>
+      <div class="db" id="dbody"></div>
+    </section>
+  </div>
+  <aside class="right" aria-label="Side panel">
+    <div class="side" data-side="replay">
+    <section class="panel acc"><div><span>Equity</span><b id="eq"></b></div><div><span>Balance</span><b id="bal"></b></div><div class="meter"><i id="mm"></i></div><div><span>Margin used</span><b id="mu"></b></div><div><span>Free margin</span><b id="mf"></b></div></section>
+    <section class="panel tick"><h2 class="vh">Order ticket</h2>
+      <div class="seg full" role="group" aria-label="Order type"><button data-o="market" aria-pressed="true">Market</button><button data-o="limit" aria-pressed="false">Limit</button><button data-o="stop" aria-pressed="false">Stop</button></div>
+      <div class="f" id="sdf" hidden><div class="seg full" role="group" aria-label="Side"><button data-td="1" aria-pressed="true">Buy</button><button data-td="-1" aria-pressed="false">Sell</button></div><button class="btn" id="adj">Adjust on the chart</button></div><label class="f" id="pxf" hidden><span class="h">Order price</span><span class="inp"><input id="px" inputmode="decimal"/>USD</span></label>
+      <div class="f"><div class="h"><span id="szl">Risk per trade</span><span class="seg" role="group" aria-label="Size mode"><button data-m="risk" aria-pressed="true">Risk %</button><button data-m="lot" aria-pressed="false">Lot</button></span></div>
+        <span class="inp"><input id="size" inputmode="decimal" value="1.00" aria-labelledby="szl"/><span id="unit">%</span></span><input type="range" id="sld" min="0.25" max="3" step="0.25" value="1" aria-label="Risk per trade"/></div>
+      <div class="two"><label class="f" style="margin-top:8px"><span class="h">Stop loss</span><span class="inp"><input id="sl" inputmode="decimal"/></span></label><label class="f" style="margin-top:8px"><span class="h">Take profit</span><span class="inp"><input id="tp" inputmode="decimal"/></span></label></div>
+      <div class="rr"><div class="l" id="rl"><small>Risk</small><span id="o-risk"></span></div><div class="w" id="rw"><small>Reward</small><span id="o-rew"></span></div></div>
+      <div style="margin-top:10px"><div class="kv"><span>Size</span><b id="o-lot"></b></div><div class="kv"><span>Reward to risk</span><b id="o-rr"></b></div><div class="kv"><span>Margin, 1:100</span><b id="o-mar"></b></div><div class="kv"><span>Risk after lot rounding</span><b id="o-pct"></b></div></div>
+      <div class="sides"><button class="s" id="sell">Sell<b id="bid"></b></button><button class="b" id="buy">Buy<b id="ask"></b></button></div>
+      <p class="why" id="why" aria-live="polite"></p>
+    </section>
+    <section class="panel mini"><div class="kv"><span>Closed trades, R each</span><b id="mnet"></b></div><div class="bars" id="mb"></div></section>
+    </div>
+  </aside>
+  <div class="msheet" role="group" aria-label="Order bar"><button class="s" id="qs">Sell</button><button class="b" id="qb">Buy</button><button class="btn" id="qt" aria-expanded="false">Ticket</button></div>
+  <footer class="st"><span id="st"></span><span><button class="lnk" id="keys">Shortcuts ?</button> Chart: TradingView Lightweight Charts</span></footer>
+</main>
+
+<!-- HOME -->
+<main class="page amb" id="home" hidden>
+  <div class="top"><div><h1 id="hh">Pick up where you left off</h1><p id="hs">One duel round and one replay are waiting for you.</p></div><form class="join" data-join><span class="inp"><input placeholder="Duel code" maxlength="8" aria-label="Duel code"/></span><button class="btn">Join duel</button></form></div>
+  <div class="g">
+    <section class="card panel c8" id="rcard">
+      <div class="rh"><div class="big"><span>Total R, followed hour by hour through every trade</span><b class="up" id="rtot"></b></div><div><span>Duels finished</span><b id="rdu"></b></div><div><span>Winning rounds</span><b id="rwr"></b></div></div>
+      <div class="rc"><canvas id="rcv" tabindex="0" role="img" aria-label="Total R as candles, built from the open result of every trade. Use left and right arrows to read each round."></canvas><div class="tip" id="tip" hidden></div><div class="empty" id="rem" hidden><svg class="ghost" viewBox="0 0 320 90" aria-hidden="true"><g stroke="#4b3f7d" fill="none" stroke-width="1.5" stroke-dasharray="3 3"><path d="M30 60v22M30 40v8M18 48h24v12H18zM95 30v10M95 62v12M83 40h24v22H83zM160 34v8M160 54v16M148 42h24v12h-24zM225 14v10M225 46v12M213 24h24v22h-24zM290 4v8M290 30v12M278 12h24v18h-24z"/></g></svg><b>Your first duel draws the first candle.</b><span>Five rounds take about 15 minutes.</span></div></div>
+    </section>
+    <section class="card duel panel c4" data-create>
+      <img class="fl" data-img="flame" alt=""/><img class="art" data-img="mask" alt=""/>
+      <h2>Start a duel</h2><p>Date and real price stay hidden until you decide.</p>
+      <div class="opts"><div class="opt">Rounds<span class="seg" role="group" aria-label="Rounds" data-g><button aria-pressed="false">1</button><button aria-pressed="false">3</button><button aria-pressed="true">5</button><button aria-pressed="false">7</button><button aria-pressed="false">10</button></span></div>
+      <div class="opt">Time<span class="seg" role="group" aria-label="Time per round" data-g><button aria-pressed="false">1 min</button><button aria-pressed="true">3 min</button><button aria-pressed="false">10 min</button></span></div>
+      <button class="btn" data-new>Create duel</button></div>
+    </section>
+    <section class="card panel c4 cont"><h2><svg class="i"><use href="#resume"/></svg>Continue</h2><div id="cont"></div></section>
+    <section class="card panel c4"><h2><svg class="i"><use href="#target"/></svg>Where you win and lose <small>Average R per trade</small></h2><div id="sesb"></div></section>
+    <section class="card panel c4"><h2><svg class="i"><use href="#cup"/></svg>Leaderboard <small>Total R, last 7 days</small></h2><table class="lb"><tbody id="lb"></tbody></table></section>
+    <section class="card panel c8 flat"><h2><svg class="i"><use href="#swords"/></svg>Recent duels <button class="lnk" data-go="lobby">All duels</button></h2><div id="rec"></div></section>
+    <section class="card panel c4"><h2><svg class="i"><use href="#cal"/></svg>Practice <small>Last 12 weeks</small></h2><div id="heat"></div></section>
+  </div>
+</main>
+
+<!-- DUEL LOBBY -->
+<main class="page amb" id="lobby" hidden>
+  <div class="top"><div><h1>Duel</h1><p>Same chart slices for both players. Results open when both are done.</p></div><form class="join" data-join><span class="inp"><input placeholder="Duel code" maxlength="8" aria-label="Duel code"/></span><button class="btn">Join duel</button></form></div>
+  <section class="card duel panel mk" data-create>
+    <img class="fl" data-img="flame" alt=""/><img class="art" data-img="mask" alt=""/>
+    <div class="mkf"><h2>Create a duel</h2>
+      <div class="opt"><span>Opponent</span><span class="seg" role="group" aria-label="Opponent" data-g><button aria-pressed="true">Solo</button><button aria-pressed="false">Friend with a code</button></span></div>
+      <div class="opt"><span>Market</span><span class="seg" role="group" aria-label="Market" data-g><button aria-pressed="true">Random</button><button aria-pressed="false">XAUUSD</button><button aria-pressed="false">EURUSD</button><button aria-pressed="false">USDJPY</button><button aria-pressed="false">US100</button><button aria-pressed="false">BTCUSD</button></span></div>
+      <div class="opt"><span>Rounds</span><span class="seg" role="group" aria-label="Rounds" data-g><button aria-pressed="false">1</button><button aria-pressed="false">3</button><button aria-pressed="true">5</button><button aria-pressed="false">7</button><button aria-pressed="false">10</button></span></div>
+      <div class="opt"><span>Time</span><span class="seg" role="group" aria-label="Time per round" data-g><button aria-pressed="false">1 min</button><button aria-pressed="true">3 min</button><button aria-pressed="false">10 min</button></span></div>
+      <button class="btn" data-new>Create duel</button></div>
+  </section>
+  <section class="panel lob"><div class="dh"><div role="tablist" aria-label="Duels" class="tabs"><button role="tab" data-l="act" aria-selected="true">Active <em>2</em></button><button role="tab" data-l="his" aria-selected="false">History <em>12</em></button><button role="tab" data-l="ins" aria-selected="false">Insights</button><button role="tab" data-l="rul" aria-selected="false">Rules</button></div></div><div id="lbody"></div></section>
+</main>
+
+<!-- DUEL ROUND -->
+<main class="ws rnd" id="play2" hidden>
+  <h1 class="vh">Duel round</h1>
+  <div class="strip panel">
+    <button class="ic back" data-go="lobby" aria-label="Back to duels"><svg class="i"><use href="#left"/></svg></button>
+    <div class="pair"><svg class="coin" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="60" fill="#1d1636"/><svg x="22" y="44" width="76" height="30" fill="#dfe9ff"><use href="#eyes"/></svg></svg><div><b id="p-pair">DUEL</b><span id="p-sub">Market hidden</span></div></div>
+    <div><span>Last price</span><b id="p-last"></b></div>
+    <div class="pips" id="pips"></div>
+    <div class="tm"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.500"/><circle id="p-arc" cx="18" cy="18" r="15.500" pathLength="100"/></svg><b id="p-t">3:00</b><span class="vh" role="status" id="p-say"></span></div>
+  </div>
+  <div class="left"><section class="cp panel" aria-label="Hidden chart"><div class="tb"><div class="tfs" role="group" aria-label="Timeframe" id="ptf"></div><div class="rp"><span id="p-note">Drag a line to move it. Ctrl+Z undoes.</span></div></div><div class="cv" style="grid-column:1/-1"><div class="legend" id="pleg"></div><canvas id="p-cv" role="img" aria-label="Hidden market candles, price starts at 1000 at the decision point"></canvas></div></section></div>
+  <aside class="right" aria-label="Your decision"><section class="panel dec" id="dec"></section></aside>
+</main>
+
+<!-- DUEL RESULT -->
+<main class="page amb night" id="duelp" hidden>
+  <h1 class="vh">Duel result</h1>
+  <section class="stage">
+    <div class="pl"><img class="m3" data-img="maskred" alt=""/><div><span>You</span><b id="d-you"></b></div></div>
+    <div class="vic"><b id="d-vic"></b><span id="d-sub"></span><div class="va"><button class="btn" id="share">Share result</button><button class="btn" data-new>Play again</button></div></div>
+    <div class="pl r"><img class="m3" data-img="maskblue" alt=""/><div><span>Player A</span><b id="d-opp"></b></div></div>
+  </section>
+  <section class="panel rounds" id="rds" role="group" aria-label="Rounds"></section>
+  <section class="panel rev"><div class="rvc"><div class="legend" id="rvl"></div><canvas id="rvcv" role="img" aria-label="Candles of the selected round with both trades"></canvas></div><div class="rvd" id="rvd"></div></section>
+</main>
+
+<dialog id="dk" aria-labelledby="dkh"><h2 id="dkh">Shortcuts</h2><dl class="keys"><dt><kbd>Space</kbd></dt><dd>Play or pause the replay</dd><dt><kbd>Right</kbd></dt><dd>Next candle</dd><dt><kbd>J</kbd></dt><dd>Show or hide the trade dock</dd><dt><kbd>K</kbd></dt><dd>Show or hide the side panel</dd><dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo the last line you moved</dd><dt><kbd>Esc</kbd></dt><dd>Back to the cursor tool</dd><dt><kbd>?</kbd></dt><dd>This list</dd></dl><form method="dialog"><button class="btn">Close</button></form></dialog>
+<dialog id="ds" aria-labelledby="dsh"><div class="dsc"><h2 id="dsh">Share result</h2><form method="dialog"><button class="ic" aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button></form></div>
+  <canvas id="scv" width="1200" height="630" role="img" aria-label="Result card"></canvas>
+  <h3>Background</h3><div class="bgs" id="bgs" role="group" aria-label="Background"></div><input type="file" id="s-file" accept="image/*" hidden/>
+  <div class="sws"><label><input type="checkbox" role="switch" id="o-opp" checked/>Opponent name</label><label><input type="checkbox" role="switch" id="o-rds" checked/>Round scores</label></div>
+  <div class="sbt"><button class="btn" type="button" id="s-copy">Copy image</button><button class="btn" type="button" id="s-x">Share on X</button><a class="btn pri" id="s-png" autofocus download="duelcandle-result.png">Save image</a></div></dialog>
+<div class="toasts" id="toasts" role="status"></div>

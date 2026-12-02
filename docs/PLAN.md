@@ -1,5 +1,7 @@
 # runcandell — Planning Fitur
 
+> Kebutuhan produk terbaru ada di [PRD.md](PRD.md) (v2, 2026-12-02). File ini tetap dipakai untuk rincian teknis per fase. Kalau isinya berbeda, PRD.md yang berlaku.
+
 Tempat belajar trading XAUUSD gratis: chart mirip TradingView, bar replay, backtest, dan duel antar user di chart yang sama.
 
 Data: XAUUSD M1 dari MetaTrader 5 (gratis), mulai 1 tahun (akun Exness standar, simbol `XAUUSD`, spread mengambang). Field: `time` (UTC), `open`, `high`, `low`, `close`, `tick_volume`, `spread`.
