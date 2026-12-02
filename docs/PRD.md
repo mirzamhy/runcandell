@@ -73,7 +73,7 @@ Catatan P11: dashboard dicek tanpa login (tampilan dipaksa lewat `data-view`), j
 
 ## 7. Kebutuhan fungsional
 
-Status 2026-12-02: FR-12, FR-13, FR-14, FR-19, FR-23, FR-24, dan FR-26 sudah dibuat di app, disusul workspace chart dan ronde duel (FR-01 sampai FR-09, FR-15, FR-17, FR-18, FR-20, FR-21, FR-25). Yang sudah dan belum diuji ada di QA-PLAN 5.7b, 10, dan 11.
+Status 2026-12-02: FR-12, FR-13, FR-14, FR-19, FR-23, FR-24, dan FR-26 sudah dibuat di app, disusul workspace chart dan ronde duel (FR-01 sampai FR-09, FR-15, FR-17, FR-18, FR-20, FR-21, FR-25). Yang sudah dan belum diuji ada di QA-PLAN 5.7b, 10, 11, dan 12.
 
 Prioritas: **W** wajib rilis, **S** sebaiknya, **N** nanti.
 

@@ -21,7 +21,7 @@ B dipilih karena masalah terbesarnya ada di susunan, sedangkan logika chart dan 
 
 ## 2. Token
 
-Semua di `web/src/shared/theme.css`. Nama lama (`--bg`, `--panel`, `--border`, `--text`, `--muted`, `--accent`, `--up`, `--down`) tetap hidup sebagai alias sampai Fase 4, supaya halaman yang belum dirombak tidak rusak.
+Semua di `web/src/shared/theme.css`. Alias nama lama (`--bg`, `--panel`, `--border`, `--text`, `--muted`, `--accent`) sudah dihapus di Fase 4.
 
 ### Warna
 
@@ -438,6 +438,7 @@ Status 2026-12-02: landing, dashboard, lobi, history, jalur R, hasil, review, da
 0. Landing. 1. Dashboard. 2. Lobi dan history. 3. Jalur R di server. 4. Hasil, review, kartu share. 5. Dialog akun dan jurnal. 6. Teks landing dari manifest.
 
 ### Fase 4: HP dan perapian
+Status 2026-12-03: kode dan uji headless selesai, hasil di QA-PLAN bagian 12. Uji HP asli, pembaca layar, dan browser lain belum.
 1. Topbar HP + bottom sheet. 2. Audit keyboard dan axe. 3. Hapus alias, CSS mati, hex liar. 4. QA penuh.
 
 ## 11. Alasan tiap keputusan besar (antislop R-31)

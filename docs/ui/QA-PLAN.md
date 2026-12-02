@@ -373,3 +373,30 @@ Bug yang ketemu: skala harga tidak menyesuaikan lagi setelah garis digeser, jadi
 Revisi HP, hari yang sama (user: terlalu padat, chart kecil). Tinggi chart ronde duel: 360×640 = 75% sebelum memilih arah, 67% setelahnya, 59% saat baris harga dibuka. 390×844 = 81%, 75%, 69%. Tes garis 105/105 dua kali. Bug yang ketemu: pemisah pane chart menutupi tombol di panel opsi, sudah diperbaiki.
 
 Belum diuji: HP asli, pembaca layar, axe, uji dengan pengguna, duel async dua orang di layar baru.
+
+## 12. QA aplikasi: HP dan perapian, Fase 4 (2026-12-03)
+
+Diuji di app asli dengan Chrome headless, database uji, profil browser baru tiap run.
+
+| Hal | Hasil |
+|---|---|
+| axe (WCAG 2.1 A/AA) di 1440×900, 390×844, 360×640, 844×390, 640×360 | 0 pelanggaran serius atau kritis |
+| Scroll ke samping, lima ukuran yang sama | Tidak ada |
+| Area sentuh minimal 44 px di layar sampai 640 px | Lolos, kecuali: logo lebar 40 px, kolom isian 42 px, link di dalam baris riwayat (barisnya sendiri 67 sampai 77 px), link atribusi chart 20 px, nama indikator 24 px. Layar 844 px tidak ikut pemeriksaan ini |
+| Keyboard dan fokus, 1440 px | 10/10 |
+| Garis order (OL-*) | 105/105, dua kali di kode akhir |
+| Kerahasiaan, J/K/`?`, geser dock, akun | 8/8 |
+| Landing, dashboard, duel | 37/39. Dua sisanya tinggi teks baris riwayat, sama seperti bagian 10 |
+| Langkah replay M1 dengan 7 indikator | 57 sampai 60 ms, versi lama 60 sampai 64 ms. Diukur sebelum perbaikan chip |
+| `tsc`, tes web, tes server, build | Bersih, lolos, lolos, lolos. Build juga lolos tanpa perubahan lokal `mq5review.ts` |
+
+Bug yang ketemu dan sudah diperbaiki:
+- HP mendatar: chart replay hilang.
+- Chip indikator memakai gaya chip jurnal karena nama kelasnya sama. Gaya jurnal sekarang hanya berlaku di `.jr-tags`.
+- Tombol chip indikator menutupi chart di HP dan tidak bisa dicapai keyboard. Sekarang nama indikator adalah tombol: ketuk untuk membuka, satu chip terbuka di satu waktu.
+
+Run garis pertama dengan profil baru sempat 104/105 (OL-05: harga naik 4,69 saat digeser turun). Penyebabnya tidak ditemukan. Delapan run setelahnya 105/105.
+
+Catatan tes: profil browser lama menyimpan indikator dan tinggi dock dari tes lain, jadi ketukan tes mengenai tombol indikator. Pakai profil baru.
+
+Belum diuji: HP asli, pembaca layar, Firefox, Safari, uji dengan pengguna, duel async dua orang di layar baru, dialog jurnal.
