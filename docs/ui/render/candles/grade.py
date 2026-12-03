@@ -5,9 +5,9 @@ import cv2
 import numpy as np
 
 P = Path(__file__).parent
-G = {'city': (.8, .09), 'glass': (.9, .10), 'neon': (.8, .14), 'gold': (.72, .08), 'peaks': (.8, .09), 'clay': (.8, .02)}
+G = {'city': (.8, .09), 'glass': (.9, .10), 'neon': (.8, .14), 'gold': (.72, .08), 'peaks': (.8, .09), 'clay': (.8, .02), 'hero': (.75, .05)}
 # night filter: (saturation, brightness of everything but the glow, violet haze that lifts the blacks, vignette)
-F = {'city': (.88, .76, .05, .16), 'peaks': (.90, .84, .05, .14)}
+F = {'city': (.88, .76, .05, .16), 'peaks': (.90, .84, .05, .14), 'hero': (.88, .72, .04, .16)}
 for n in sys.argv[1:]:
     e, b = G[n]
     a = np.clip(np.load(P / f'{n}.npy') * e, 0, 60)

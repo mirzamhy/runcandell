@@ -1,6 +1,6 @@
 """Candle backgrounds for the share card, rendered with Blender 5.2 (Cycles).
 Needs data/candles-h1.json (gitignored): XAUUSD H1 rows [time, open, high, low, close] taken from data/build.
-blender -b --factory-startup -P scene.py -- <city|glass|neon|gold|peaks|clay> 220 100   -> <name>.npy (linear HDR), then grade.py"""
+blender -b --factory-startup -P scene.py -- <city|glass|neon|gold|peaks|clay|hero> 220 100   -> <name>.npy (linear HDR), then grade.py"""
 import bpy, bmesh, json, math, random, sys
 from pathlib import Path
 import numpy as np
@@ -356,6 +356,28 @@ def city():
     moon(ray(*MOON), 18)
 
 
+def hero():
+    """landing hero, 2:1: rows of real gold candles over a lake, each row a clean rise so the left stays low for the headline"""
+    u = mat('u', (.012, .40, .27), Roughness=.3, Coat_Weight=.4, Emission_Color=(.04, 1, .65), Emission_Strength=.10)[0]
+    d = mat('d', (.70, .028, .03), Roughness=.3, Coat_Weight=.4, Emission_Color=(1, .1, .06), Emission_Strength=.10)[0]
+    gu, gd = [mat(n, c, Emission_Color=c, Emission_Strength=1.2)[0] for n, c in (('gu', (.05, 1, .65)), ('gd', (1, .12, .07)))]
+    for z in range(7):
+        D = 13 + z * 4.8
+        n, H = int(D * 1.5 / 1.15) + 3, D * (.30 + z * .035)
+        row = min((pick(n, 'up', 40 + z * 20 + s, 3) for s in range(14)), key=lambda R: max(b[1] for b in R[:int(n * .42)]))
+        for i, (o, h, l, c) in enumerate(row):
+            x, y, B = i * 1.15 - 2.6 - .75 * D, z * 4.8, .6
+            a, b, q = B + min(o, c) * H, B + max(o, c) * H + .12, c >= o
+            box('b', x, y, a, b, .78, .78, u if q else d, .035, 3)
+            box('w', x, y, B + l * H - .04, B + h * H + .12, .10, .10, gu if q else gd, .03, 2)
+    ground(*mat('lake', (.006, .008, .022), Roughness=.04, Specular_IOR_Level=.8), .8, .08, stretch=2.2)
+    world([(0, (.15, .045, .27)), (.1, (.06, .022, .16)), (.35, (.012, .008, .055)), (1, (.003, .003, .016))])
+    fog(.0016, 8, 190, (.75, .7, 1), .4)
+    light('SUN', (-22, -16, 24), (0, 0, 0), 3.2, (.74, .76, 1.), .03)
+    cam((-1.5, -13, 1.9), (-1.5, 0, 1.9), 24)
+    sc.camera.data.shift_y = .13
+
+
 MOON = (.755, .255)
 globals()[N]()
 sc.render.engine = 'CYCLES'
@@ -364,7 +386,7 @@ cy.device, cy.samples, cy.use_denoising, cy.denoiser = 'CPU', int(SPP), True, 'O
 cy.max_bounces, cy.transmission_bounces, cy.volume_bounces, cy.sample_clamp_indirect = 14, 14, 1, 8
 cy.use_adaptive_sampling, cy.adaptive_threshold = True, .015
 r = sc.render
-r.resolution_x, r.resolution_y, r.resolution_percentage = 1200, 630, int(PC)
+r.resolution_x, r.resolution_y, r.resolution_percentage = *((2400, 1200) if N == 'hero' else (1200, 630)), int(PC)
 r.image_settings.file_format, r.image_settings.color_depth, r.filepath = 'OPEN_EXR', '32', str(P / f'{N}.exr')
 bpy.ops.render.render(write_still=True)
 im = bpy.data.images.load(str(P / f'{N}.exr'))
