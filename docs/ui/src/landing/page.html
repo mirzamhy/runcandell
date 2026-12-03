@@ -1,0 +1,45 @@
+<div class="city" aria-hidden="true"></div>
+<main class="view view-login" id="land">
+<div class="w">
+<!--HEADER-->
+<section class="hero v6">
+  <div class="say">
+    <h1>One chart.<br />One decision.<br /><span class="grad">Beat the mask.</span></h1>
+    <p>Three real slices of market history, date and price hidden. You pick a side, the mask picks one too. The score is in R.</p>
+  </div>
+  <div class="scene">
+    <section class="play3" aria-label="Three rounds against the mask">
+      <div class="score">
+        <div><span id="ly">You</span><b id="sy">0.00R</b><i id="py"></i></div>
+        <div class="rn" id="rn">Round 1 of 3</div>
+        <div class="r"><div><span id="lm">Mask</span><b id="sm">0.00R</b><i id="pm"></i></div><img class="mk" id="mk" src="IMG:maskred" alt="" /></div>
+      </div>
+      <div class="pc"><canvas id="pcv" role="img" aria-label="Candles of a hidden market, the price starts at 1000"></canvas></div>
+      <div id="pact" aria-live="polite"></div>
+      <p class="rule">The mask has one rule: it trades the way the last 20 candles went. Stop 1.5 ATR, target 2R, for both.</p>
+    </section>
+  </div>
+  <div class="cta2"><div class="cta"><a class="lbtn" href="#join">Create account</a><a class="lbtn gh" href="#duo">How a duel is scored</a></div><small>Free for learning. No real money, not investment advice.</small></div>
+</section>
+<!--MARKETS-->
+<section class="duo" id="duo">
+  <h2>Same slice, opposite orders</h2>
+  <div class="dg">
+    <ol class="st">
+      <li><h3>Read the slice</h3><p>You get 1, 3 or 10 minutes. Pair, date and real price stay hidden.</p></li>
+      <li><h3>Send one order</h3><p>Red sells. Blue buys. Each stop loss sets what 1R is worth for that player.</p></li>
+      <li><h3>The next day plays out</h3><p>Red is ahead first, and Blue comes close to being stopped. Keep scrolling to run the candles.</p></li>
+      <li><h3>Both get a score</h3><p>Red is stopped at &minus;1R. Blue reaches the target at +2R. Now the market and the date open up.</p></li>
+    </ol>
+    <div class="dc">
+      <div class="dh"><div><img src="IMG:maskred" alt="" /><span>Red</span><b id="ra"></b></div><em id="dw"></em><div><b id="rb"></b><span>Blue</span><img src="IMG:maskblue" alt="" /></div></div>
+      <div class="dcv"><canvas id="dcv" role="img" aria-label="Sample duel: the seller is stopped, then the buyer reaches the target"></canvas></div>
+      <small>Sample duel on real XAUUSD hourly candles. Spread left out.</small>
+    </div>
+  </div>
+</section>
+<!--FEATURES-->
+<!--JOIN-->
+<footer class="lf">duelcandle. Market data from MT5. Free for learning, not investment advice.</footer>
+</div>
+</main>

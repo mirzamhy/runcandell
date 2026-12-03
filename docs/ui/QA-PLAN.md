@@ -214,12 +214,13 @@ Tambahan yang dibuat selama pengerjaan:
 
 | ID | Prio | Cara | Langkah | Hasil yang benar |
 |---|---|---|---|---|
-| LP-01 | P0 | U | Sell, Skip, Buy di tiap potongan candle, banding dengan hitungan manual | R sama, SL menang kalau SL dan target kena satu bar |
+| LP-01 | P0 | U | Sell, Skip, Buy di tiap potongan candle, banding dengan hitungan manual. Topeng mengikuti arah 20 candle terakhir. Tiga ronde dari tiga pair berbeda | R sama, SL menang kalau SL dan target kena satu bar (`engine/trial.test.mts`) |
 | LP-02 | P0 | E | Sebelum memilih: baca teks, title, DOM, dan request jaringan | Nama pair dan tanggal potongan tidak tampil di layar |
 | LP-03 | P0 | E | Create account, Sign in, tamu, kode pemulihan, Google | Semua alur lama jalan, fokus pindah ke isian pertama |
-| LP-04 | P1 | E | Link lama `/#join`, `/#daftar`, `/?intro`, `rc.next` | Tujuannya tetap benar |
-| LP-05 | P1 | E | 390, 820, 1180, 1440 px | Tidak melebar, objek 3D tidak menutupi teks atau tombol |
-| LP-06 | P1 | E | WebGL mati, gambar gagal dimuat, reduced motion | Teks dan tombol tetap terbaca, hasil ronde langsung tampil |
+| LP-04 | P1 | E | Link lama `/#join`, `/#daftar`, `/?intro`, `rc.next` | Tujuannya tetap benar. `/?intro` langsung ke landing |
+| LP-05 | P1 | E | 360, 390, 1024, 1440 px | Tidak melebar. Di HP chart dan Sell/Buy muat di layar pertama |
+| LP-06 | P1 | E | Gambar gagal dimuat, reduced motion | Teks dan tombol tetap terbaca, hasil ronde langsung tampil |
+| LP-08 | P1 | E | Scroll bagian Same slice, opposite orders | Hidden, lalu garis order, Hour n of 24 dengan R berjalan, lalu −1.00R dan +2.00R dan tanggal terbuka. Chart tetap menempel |
 | LP-07 | P1 | E | Ukur gambar dan LCP di 4G | Render ≤ 200 KB, LCP ≤ 2,5 dtk |
 
 ### 5.7b Garis order (FR-26)
@@ -270,7 +271,7 @@ Bundle chart.js 124,88 ke 131,45 KB gzip, chart.css 11,08 ke 12,32 KB. Angka ini
 | AX-03 | P1 | E | Dialog dan sheet | Fokus terkurung, Esc menutup, fokus kembali |
 | AX-04 | P1 | M | Simulasi buta warna merah-hijau | Arah tetap terbaca dari tanda `+`/`−` dan teks |
 | AX-05 | P1 | M | Zoom browser 200% di 1280 px | Semua fungsi masih bisa dipakai |
-| AX-06 | P1 | E | `prefers-reduced-motion` | Tanpa animasi panel dan tanpa intro |
+| AX-06 | P1 | E | `prefers-reduced-motion` | Tanpa animasi panel |
 
 ### 5.10 Performa dan gaya
 
@@ -400,3 +401,20 @@ Run garis pertama dengan profil baru sempat 104/105 (OL-05: harga naik 4,69 saat
 Catatan tes: profil browser lama menyimpan indikator dan tinggi dock dari tes lain, jadi ketukan tes mengenai tombol indikator. Pakai profil baru.
 
 Belum diuji: HP asli, pembaca layar, Firefox, Safari, uji dengan pengguna, duel async dua orang di layar baru, dialog jurnal.
+
+## 13. QA aplikasi: landing baru (2026-12-04)
+
+Diuji di app asli (Vite 5200, API mati, jadi landing yang tampil) dengan Chrome headless, profil baru tiap run.
+
+| Hal | Hasil |
+|---|---|
+| Scroll ke samping di 1440, 1024, 390, 360 px | Tidak ada |
+| Tiga ronde (Sell, Buy, Buy), total sama dengan jumlah per ronde, ada hasil akhir, Play again mengulang | Lolos di 1440, 390, 360 px |
+| Duel lewat scroll, empat titik baca | Sama persis dengan mockup: Hour 2 = +0.70R/−0.70R, Hour 13 = −1.00R/+0.84R, akhir −1.00R/+2.00R |
+| HP 390×844 dan 360×640 | Chart dan Sell/Buy muat di layar pertama |
+| `engine/trial.test.mts` | 11/11 |
+| `tsc`, tes web, build | Bersih, lolos, lolos. Tidak ada chunk three.js lagi |
+| Error JS | Tidak ada. Dua 502 dari `/api/me` karena server API mati |
+
+Belum diuji: HP asli, pembaca layar, Firefox, Safari, axe untuk landing baru, alur daftar dan masuk dengan API hidup.
+

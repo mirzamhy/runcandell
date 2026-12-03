@@ -69,7 +69,7 @@ Catatan P11: dashboard dicek tanpa login (tampilan dipaksa lewat `data-view`), j
 - Perubahan aturan fill, skor R, timer, atau normalisasi duel. Server cuma bertambah untuk jalur R dan catatan (FR-13, FR-21).
 - Backtest dan review MT5. Kodenya tetap ada untuk dipakai lokal, tampilannya tidak dirombak.
 - Tema terang. Alasannya: terminal dipakai lama, candle dan zona warna dirancang untuk latar gelap, dan setelan latar chart sudah ada.
-- Intro topeng (mata, WELCOME). Tetap seperti sekarang. Landing masuk lingkup lewat FR-19.
+- Intro topeng (mata, WELCOME): dihapus 2026-12-03 atas permintaan user. Landing masuk lingkup lewat FR-19.
 
 ## 7. Kebutuhan fungsional
 
@@ -97,7 +97,7 @@ Prioritas: **W** wajib rilis, **S** sebaiknya, **N** nanti.
 | FR-16 | Keadaan kosong, memuat, dan gagal | W | Tiap tabel dan kartu punya ketiganya, dengan sebab dan aksi berikutnya |
 | FR-17 | Panduan replay tidak menutupi candle | S | Panel kecil di dock, bisa dibuka lagi dari tombol `?` |
 | FR-18 | Daftar shortcut | S | `?` membuka daftar yang cocok dengan shortcut asli |
-| FR-19 | Landing baru dengan satu ronde yang bisa dimainkan | S | Pengunjung bisa memilih Sell/Skip/Buy tanpa akun dan melihat hasil R. Tidak ada rating, logo, atau angka yang tidak bisa dibuktikan |
+| FR-19 | Landing baru: tiga ronde lawan topeng dan contoh duel lewat scroll | S | Pengunjung bisa memilih Sell/Skip/Buy tanpa akun, melawan topeng beraturan tetap, dan melihat skor R. Contoh duel memakai candle asli dan ditulis sebagai contoh. Tidak ada rating, logo, atau angka yang tidak bisa dibuktikan |
 | FR-20 | Panel keputusan ronde duel | W | Sell/Buy, lalu Market/Limit/Stop, harga order, SL, target, tombol 1R sampai 3R, Lock in, Skip. Semua garis bisa digeser. Limit/Stop yang tidak tersentuh 24 jam = 0R, sama dengan engine sekarang |
 | FR-21 | Catatan "Why?" per ronde | N | Opsional, maks 140 karakter, muncul lagi di review sendiri. Lawan tidak melihatnya. Butuh satu kolom |
 | FR-22 | Rating Elo (ditunda) | – | Ditunda 2026-12-02. Aturan di bagian 7a. Tampil di dashboard, history, hasil duel, leaderboard, dan kartu share |

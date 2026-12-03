@@ -50,7 +50,7 @@ Semua di `web/src/shared/theme.css`. Alias nama lama (`--bg`, `--panel`, `--bord
 Aturan pakai:
 - **Ungu** = "ini yang aktif" atau "ini aksi utama". Tidak untuk hiasan.
 - **Hijau/merah** = arah harga dan uang. Tombol utama non-order tidak memakai merah lagi. `--cta` merah-ungu dihapus, landing ikut tombol ungu.
-- **Glow dan tepi bercahaya:** chart 0. Dashboard 1 (kartu Start a duel). Lobi 1 (kartu Create a duel). Hasil duel 1 (VICTORY). Landing 3: topeng berapi, kartu Duel, panel daftar. Latar indigo dipakai di landing, dashboard, dan duel, tidak di chart.
+- **Glow dan tepi bercahaya:** chart 0. Dashboard 1 (kartu Start a duel). Lobi 1 (kartu Create a duel). Hasil duel 1 (VICTORY). Landing 3: kartu tiga ronde, kartu Duel, panel daftar. Latar indigo dipakai di landing, dashboard, dan duel, tidak di chart.
 - **Kedalaman** datang dari jarak antar panel 8 px di atas `--s0`, gradien tipis, dan highlight atas. Bukan dari bayangan.
 - **Blur** hanya di backdrop dialog.
 - Angka untung/rugi selalu punya `+` atau `−`.
@@ -323,7 +323,7 @@ Pertanyaan halaman: **latihan apa berikutnya?**
 - **Where you win and lose:** rata-rata R per sesi dari `insights.ts`, garis nol di tengah, ditutup satu temuan. Link `All insights` ke halaman duel.
 - Jurnal tetap dibuka dari menu akun, tidak punya kartu sendiri di dashboard.
 - Sumber: `/api/duels`, `/api/replays`, `/api/stats`, `/api/insights/duels`. Semuanya sudah ada.
-- Topeng WebGL hanya di landing. Dashboard dan hasil duel memakai render WebP dari mesh yang sama (`docs/ui/render/`).
+- Tidak ada topeng WebGL lagi. Landing, dashboard, dan hasil duel memakai render WebP (`docs/ui/render/`).
 - Kosong untuk akun baru: kartu Continue diganti `No unfinished sessions. Start a solo duel to get your first score.` Kartu R dan Where you win and lose menjelaskan berapa duel yang dibutuhkan.
 - Satu API gagal tidak menjatuhkan halaman. Kartu itu menampilkan `Could not load the leaderboard.` + **Retry**.
 
@@ -368,20 +368,21 @@ Pertanyaan halaman: **latihan apa berikutnya?**
 
 ## 7a. Landing
 
-Prinsip dari referensi yang dipakai: latar indigo berbintang, tombol berkilau, satu kartu bertepi terang, objek 3D. Yang tidak dipakai karena tidak ada faktanya: rating, logo partner, modal, harga paket.
+Versi 2026-12-04, disetujui user lewat `docs/ui/landing-mockup.html` (sumber di `docs/ui/src/landing/`). Yang tidak dipakai karena tidak ada faktanya: rating, logo partner, modal, harga paket.
 
 | Bagian | Isi | Catatan |
 |---|---|---|
-| Header | Logo, Features, How a round works, **Sign in**, **Create account** | HP: link tengah disembunyikan |
-| Hero | "One chart. One decision. Scored in R." + kartu **Try one round** | Topeng WebGL `Arena3D` di belakang kartu. Intro mata dan WELCOME tetap |
-| Try one round | Potongan candle asli yang dinormalisasi ke 1000, Sell/Skip/Buy, lanjutannya diputar, hasil R | Data diambil dari file statis kecil berisi 3 potongan (bukan dari API duel). SL 1,5 ATR, target 2R, SL menang kalau kena satu bar. Pair dan tanggal baru dibuka setelah memilih |
+| Header | Logo, Features, How a duel is scored, **Sign in**, **Create account** | HP: link tengah disembunyikan |
+| Latar hero | Kota candle: render Blender dari candle emas asli (`public/art/hero.webp`, 65 KB) | Dibuat dengan scene `hero` di `docs/ui/render/candles` |
+| Hero | "One chart. One decision. Beat the mask." + kartu tiga ronde lawan topeng | Topeng = gambar kecil di papan skor sebagai lawan, bukan WebGL. Label berubah jadi "You bought / Mask sold" setelah memilih. Tanpa intro (dihapus 2026-12-03) |
+| Tiga ronde | 3 potongan M15 dari 3 pair berbeda, diacak dari pool 12 (`trial.json`), Sell/Skip/Buy, lanjutannya diputar, skor per ronde dan total | Topeng punya satu aturan: ikut arah 20 candle terakhir. SL 1,5 ATR, target 2R untuk keduanya, SL menang kalau kena satu bar (`engine/trial.ts`). US100 tidak ikut pool: tidak ada 99 candle M15 tanpa jeda |
 | Pasar | 5 pair + tahun awal data | Tahun dari manifest (FR-05) |
+| Same slice, opposite orders | Satu chart sticky, empat langkah. Scroll memutar 24 candle: Red sell kena stop −1R, Blue buy hampir kena stop lalu +2R | Data asli XAUUSD H1 10 Jul 2025, ditulis sebagai contoh. HP: langkah yang sudah lewat disembunyikan supaya tidak mengintip di sekitar kartu |
 | Fitur | Duel, Chart and replay besar. Share the win, Journal, Leaderboard kecil | Render WebP, `loading="lazy"`, `alt=""` |
-| Satu ronde | 3 min, 1 order, 24 h, ±R | Angka itu aturan asli duel |
-| Daftar | Form yang sekarang (Google, email, tamu, kode pemulihan), logika tidak berubah | Pindah dari hero ke bawah. Tombol Create account menggulir ke sini dan memfokuskan Nickname. Sign in membuka tab Sign in di panel yang sama |
+| Daftar | Form yang sekarang (Google, email, tamu, kode pemulihan), logika tidak berubah | Tombol Create account dan "Duel a friend" setelah ronde ketiga menggulir ke sini |
 
-- Semua render total di bawah 200 KB. Three.js tetap dimuat belakangan.
-- Candle melayang hanya hiasan: `pointer-events: none`, tidak menutupi teks atau tombol, yang kiri bawah hilang di bawah 1180 px.
+- Three.js dan `Arena3D` dihapus dari app (2026-12-04). Landing chunk ±17 KB gzip.
+- `#land` memakai `overflow: clip`, bukan `hidden`: `hidden` mematikan chart sticky.
 - `prefers-reduced-motion`: hasil ronde langsung tampil, topeng diam.
 - `Coming soon` untuk Lessons dihapus dari landing.
 

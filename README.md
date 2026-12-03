@@ -12,7 +12,7 @@ npm run build      # hasil di web/dist
 ```
 
 Halaman:
-- `/` arena: intro pertama kali (mata muncul dari gelap, WELCOME, topeng 3D dengan api ungu), landing page dengan form buat akun di dalamnya (nickname → kode pemulihan), lalu dashboard: mulai/gabung duel, duel yang belum selesai, rekor kamu, leaderboard total R 7 hari, menu Materi (terkunci). Topeng 3D (three.js, dimuat belakangan) mengikuti layout; tanpa WebGL pakai logo SVG.
+- `/` arena: landing page (tiga ronde lawan topeng di candle asli, contoh duel yang berjalan saat di-scroll, form buat akun), lalu dashboard: mulai/gabung duel, duel yang belum selesai, rekor kamu, leaderboard total R 7 hari.
 - `/chart.html` chart lengkap (bisa tanpa akun). `?open=duel` membuka dialog duel, `?duel=KODE` langsung ke duel. Link lama `/?duel=KODE` dialihkan ke sini.
 
 Nama tampil aplikasi: **duelcandle**.
