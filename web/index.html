@@ -11,44 +11,35 @@
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet" />
   </head>
   <body data-view="loading">
-    <div class="sky" aria-hidden="true"><canvas id="stars"></canvas></div>
-    <div class="veil" aria-hidden="true"></div>
-    <canvas id="arena3d" class="arena-canvas" aria-hidden="true"></canvas>
-
-    <!-- ============ INTRO (first visit, logged out) ============ -->
-    <div class="intro" id="intro" hidden>
-      <!-- the eyes sit exactly where the 3D mask's eyes will light up -->
-      <div class="intro-slot" id="intro-slot"><div class="intro-eyes" id="intro-eyes"></div></div>
-      <p class="intro-welcome" id="intro-welcome"><span class="glitch" data-text="WELCOME">WELCOME</span></p>
-      <p class="intro-arena" id="intro-arena"><span class="glitch" data-text="TO ARENA">TO ARENA</span></p>
-      <button type="button" class="intro-skip" id="intro-skip">Skip intro</button>
-    </div>
+    <div class="city" aria-hidden="true"></div>
 
     <!-- ============ LANDING + SIGN UP ============ -->
     <main class="view view-login" id="land">
       <div class="w">
         <header class="lh">
           <a class="brand" href="/"><span class="logo"></span>duelcandle</a>
-          <nav aria-label="Landing"><a href="#features">Features</a><a href="#how">How a round works</a></nav>
+          <nav aria-label="Landing"><a href="#features">Features</a><a href="#duo">How a duel is scored</a></nav>
           <div class="two2"><a class="lbtn gh sm" href="#join" data-pane="login">Sign in</a><a class="lbtn sm" href="#join" data-pane="register">Create account</a></div>
         </header>
 
         <section class="hero">
-          <div>
-            <h1>One chart.<br />One decision.<br /><span class="grad">Scored in R.</span></h1>
-            <p>Read a real slice of gold, forex, Nasdaq or Bitcoin with the date and price hidden. Buy, sell or skip, then watch what happened next.</p>
-            <div class="cta"><a class="lbtn" href="#join" data-pane="register">Create account</a><a class="lbtn gh" href="/chart.html">Browse the chart</a></div>
-            <small>Free for learning. No real money, not investment advice.</small>
+          <div class="say">
+            <h1>One chart.<br />One decision.<br /><span class="grad">Beat the mask.</span></h1>
+            <p>Three real slices of market history, date and price hidden. You pick a side, the mask picks one too. The score is in R.</p>
           </div>
           <div class="scene">
-            <div class="mask-slot" id="slot-login"><span class="mask-fallback"></span></div>
-            <img class="o1" src="/art/c1.webp" alt="" /><img class="o2" src="/art/c2.webp" alt="" /><img class="o3" src="/art/c3.webp" alt="" />
-            <section class="play3" aria-label="Try one round">
-              <header>Try one round<span id="pinfo"></span></header>
+            <section class="play3" aria-label="Three rounds against the mask">
+              <div class="score">
+                <div><span id="ly">You</span><b id="sy">0.00R</b><i id="py"></i></div>
+                <div class="rn" id="rn">Round 1 of 3</div>
+                <div class="r"><div><span id="lm">Mask</span><b id="sm">0.00R</b><i id="pm"></i></div><img class="mk" id="mk" src="/art/maskred.webp" alt="" /></div>
+              </div>
               <div class="pc"><canvas id="pcv" role="img" aria-label="Candles of a hidden market, the price starts at 1000"></canvas></div>
               <div id="pact" aria-live="polite"></div>
+              <p class="rule">The mask has one rule: it trades the way the last 20 candles went. Stop 1.5 ATR, target 2R, for both.</p>
             </section>
           </div>
+          <div class="cta2"><div class="cta"><a class="lbtn" href="#join" data-pane="register">Create account</a><a class="lbtn gh" href="#duo">How a duel is scored</a></div><small>Free for learning. No real money, not investment advice.</small></div>
         </section>
 
         <section class="mk5" aria-label="Markets">
@@ -57,6 +48,24 @@
           <div><i style="background: #b3283a">&yen;</i><b>USDJPY</b><span data-since="USDJPY"></span></div>
           <div><i style="background: #1c7d8c">100</i><b>US100</b><span data-since="US100"></span></div>
           <div><i style="background: #b85c0a">&#8383;</i><b>BTCUSD</b><span data-since="BTCUSD"></span></div>
+        </section>
+
+
+        <section class="duo" id="duo">
+          <h2>Same slice, opposite orders</h2>
+          <div class="dg">
+            <ol class="st">
+              <li><h3>Read the slice</h3><p>You get 1, 3 or 10 minutes. Pair, date and real price stay hidden.</p></li>
+              <li><h3>Send one order</h3><p>Red sells. Blue buys. Each stop loss sets what 1R is worth for that player.</p></li>
+              <li><h3>The next day plays out</h3><p>Red is ahead first, and Blue comes close to being stopped. Keep scrolling to run the candles.</p></li>
+              <li><h3>Both get a score</h3><p>Red is stopped at &minus;1R. Blue reaches the target at +2R. Now the market and the date open up.</p></li>
+            </ol>
+            <div class="dc">
+              <div class="dh"><div><img src="/art/maskred.webp" alt="" /><span>Red</span><b id="ra"></b></div><em id="dw"></em><div><b id="rb"></b><span>Blue</span><img src="/art/maskblue.webp" alt="" /></div></div>
+              <div class="dcv"><canvas id="dcv" role="img" aria-label="Sample duel: the seller is stopped, then the buyer reaches the target"></canvas></div>
+              <small>Sample duel on real XAUUSD hourly candles. Spread left out.</small>
+            </div>
+          </div>
         </section>
 
         <section class="sec" id="features">
@@ -68,16 +77,6 @@
             <article class="ft"><h3>Journal</h3><p>Keep a trade with its chart screenshot and the reason you took it.</p><img src="/art/fjour.webp" alt="" loading="lazy" /></article>
             <article class="ft"><h3>Leaderboard</h3><p>Total R from finished duels, last 7 days.</p><img src="/art/fboard.webp" alt="" loading="lazy" /></article>
           </div>
-        </section>
-
-        <section class="sec" id="how">
-          <h2>A round, start to finish</h2>
-          <ol class="rd">
-            <li><b class="grad">3 min</b><h3>Read the slice</h3><p>Or 1 minute, or 10. Pair, date and real price are hidden.</p></li>
-            <li><b class="grad">1 order</b><h3>Decide</h3><p>Buy, sell or skip. Your stop loss sets what 1R is worth.</p></li>
-            <li><b class="grad">24 h</b><h3>Candles play out</h3><p>One market day runs in a few seconds, spread included.</p></li>
-            <li><b class="grad">&plusmn;R</b><h3>Get scored</h3><p>The market opens up after each round, the date once the duel is over.</p></li>
-          </ol>
         </section>
 
         <section class="join3" id="join">

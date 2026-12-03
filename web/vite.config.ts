@@ -30,7 +30,6 @@ export default defineConfig({
   // API server (runcandell/server) on 5201; same origin through the proxy so the session cookie just works
   server: { port: 5200, strictPort: true, proxy: { '/api': process.env.RC_API_URL ?? 'http://127.0.0.1:5201' } },
   worker: { format: 'es' },
-  // three.js alone is ~520 kB; it loads lazily on the home page only
   // three pages: arena home (login + dashboard), the chart app, the duel lobby
   build: { chunkSizeWarningLimit: 600, rolldownOptions: { input: { main: resolve(import.meta.dirname, 'index.html'), chart: resolve(import.meta.dirname, 'chart.html'), duel: resolve(import.meta.dirname, 'duel.html') } } },
 })

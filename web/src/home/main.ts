@@ -1,10 +1,8 @@
-/** Home: intro, landing with sign-up, then the dashboard (dash.ts). */
+/** Home: landing with sign-up, then the dashboard (dash.ts). */
 import { ApiError, api, type User } from '../api'
-import type { Arena3D } from './arena3d'
 import { mountLogos } from '../shared/brand'
 import { mountGoogleButton } from '../shared/google'
 import { appBar } from '../shared/page'
-import { maskEyesSvg } from './mask'
 import '../shared/theme.css'
 import '../shared/app.css'
 import './home.css'
@@ -16,121 +14,16 @@ if (params.get('duel')) location.replace(`/duel.html?code=${encodeURIComponent(p
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
 mountLogos()
-$('intro-eyes').innerHTML = maskEyesSvg()
-
-// three.js is the bulk of this page: visitors only, after the UI is up
-let slot: HTMLElement | null = null
-let arena: Arena3D | null = null
-let arenaReady: Promise<Arena3D | null> | null = null
-function loadArena() {
-  return (arenaReady ??= import('./arena3d')
-    .then(({ Arena3D }) => {
-      arena = new Arena3D($<HTMLCanvasElement>('arena3d'))
-      arena.follow(slot)
-      arena.start()
-      return arena
-    })
-    .catch(() => {
-      document.body.classList.add('no-gl') // no WebGL: the rendered mask instead
-      return null
-    }))
-}
 
 let landing = false
-function showLanding(glide = false) {
+function showLanding() {
   document.body.dataset.view = 'login'
-  slot = $('slot-login')
-  void loadArena()
-  arena?.follow(slot, glide)
   if (!landing) void import('./landing').then((m) => m.startLanding())
   landing = true
   // links such as /#join come from other pages, while the landing was still hidden
   const target = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null
   if (target) target.scrollIntoView({ behavior: 'instant' as ScrollBehavior })
   else scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
-}
-
-// ---------- intro: dark, eyes open and blink, WELCOME, the mask comes out of the dark ----------
-
-const INTRO_KEY = 'rc.intro'
-const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-
-function introSeen() {
-  try {
-    return sessionStorage.getItem(INTRO_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-async function playIntro() {
-  const body = document.body
-  const intro = $('intro')
-  const eyes = $('intro-eyes')
-  const welcome = $('intro-welcome')
-  const arenaTitle = $('intro-arena')
-  let skipped = false
-  let done!: () => void
-  const finished = new Promise<void>((r) => (done = r))
-  const skip = () => {
-    skipped = true
-    done()
-  }
-  $('intro-skip').addEventListener('click', skip, { once: true })
-  addEventListener('keydown', skip, { once: true })
-  /** sleeps, but resolves early when the user skips */
-  const step = (ms: number) => Promise.race([wait(ms), finished])
-
-  body.classList.add('intro')
-  intro.hidden = false
-  document.body.dataset.view = 'login' // laid out (invisible) so the mask can glide to its slot later
-  slot = $('intro-slot')
-  void loadArena().then((a) => {
-    a?.setStill(true)
-    a?.setReveal(0)
-    a?.follow(slot)
-  })
-
-  await step(500)
-  if (!skipped) eyes.classList.add('on') // dot, slit, open: ~2.5 s
-  await step(2500)
-  if (!skipped) welcome.classList.add('on') // flickers on, then glitches
-  await step(900)
-  if (!skipped) arenaTitle.classList.add('on') // ... TO ARENA
-  await step(2300)
-  if (!skipped) {
-    welcome.classList.add('out')
-    arenaTitle.classList.add('out')
-    // the 3D mask comes out of the dark around the eyes, still
-    const a = await Promise.race([loadArena(), finished.then(() => null)])
-    a?.setReveal(1, 2200)
-    await step(400)
-    eyes.classList.add('heat') // the blue glow fades away
-    await step(700) // the 3D eyes are lit by now: hand over
-    eyes.classList.add('out')
-    await step(1900)
-  } else await step(0)
-
-  // landing: lift the veil, mask glides into the hero, then starts to breathe
-  try {
-    sessionStorage.setItem(INTRO_KEY, '1')
-  } catch {
-    /* private mode */
-  }
-  removeEventListener('keydown', skip)
-  const a = arena
-  if (skipped) a?.setReveal(1, 600)
-  body.classList.remove('intro')
-  intro.hidden = true
-  showLanding(!!a)
-  setTimeout(() => arena?.setStill(false), 1800)
-}
-
-function enterLanding() {
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  // someone sent here to sign in goes straight to the form
-  if (reduced || location.hash || (introSeen() && !params.has('intro'))) return showLanding()
-  void playIntro()
 }
 
 // ---------- login ----------
@@ -163,7 +56,11 @@ function loginPane(p: Pane, focus = true) {
   if (focus) panes[p].querySelector('input')?.focus()
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>('#join [data-to]')) b.addEventListener('click', () => loginPane(b.dataset.to as Pane))
-for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-pane]')) a.addEventListener('click', () => loginPane(a.dataset.pane as Pane, false))
+// also links the landing adds later ("Duel a friend" after the third round)
+document.addEventListener('click', (e) => {
+  const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[data-pane]')
+  if (a) loginPane(a.dataset.pane as Pane, false)
+})
 
 // returning visitors see "Sign in" first, new ones "Create account"
 const knownDevice = () => {
@@ -285,7 +182,6 @@ function resetLogin() {
 function signedOut() {
   resetLogin()
   history.replaceState(null, '', location.pathname)
-  arena?.setStill(false)
   showLanding()
 }
 
@@ -302,8 +198,6 @@ async function enter(user: User) {
     location.href = next
     return
   }
-  arena?.follow(null)
-  arena?.stop()
   const { renderDash } = await import('./dash')
   document.body.dataset.view = 'dash'
   scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
@@ -316,7 +210,7 @@ async function boot() {
   try {
     user = (await api.me()).user
   } catch {
-    return enterLanding() // 401, or the account server is down: the landing still lets you skip to the chart
+    return showLanding() // 401, or the account server is down: the landing still lets you skip to the chart
   }
   await enter(user)
 }

@@ -1,143 +1,235 @@
-/** Landing extras: stars, "Try one round" on real slices, hover light and parallax. Loaded for visitors only. */
-import { DN, UP, canvas2d, fmtR, tone } from '../shared/page'
+/** Landing for visitors: three rounds against the mask, and a sample duel the page scroll plays out. */
+import { maskSide, pickRounds, risk, runningR, settle, type Candle } from '../engine/trial'
+import { DN, UP, canvas2d, fmtR, num, tone } from '../shared/page'
 import trial from './trial.json'
 
-type Candle = [number, number, number, number]
-const slices = trial.slices as { symbol: string; time: number; bars: Candle[] }[]
-const CUT = trial.cut
+type Slice = { symbol: string; time: number; bars: Candle[] }
+const pool = trial.slices as Slice[]
+const K = trial.cut
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-
-let index = 0
-/** -1 sell, 0 skip, 1 buy, null before the choice */
-let side: number | null = null
-let shown = 0
-let timer = 0
-
-const bars = () => slices[index].bars
-/** 1.5 x ATR(14) at the cut */
-const risk = () => (bars().slice(CUT - 14, CUT).reduce((s, b) => s + b[1] - b[2], 0) / 14) * 1.5
-
-function stars() {
-  const c = canvas2d($<HTMLCanvasElement>('stars'))
-  if (!c) return
-  const [g, w, h] = c
-  let x = 7
-  const rnd = () => (x = (x * 16807) % 2147483647) / 2147483647
-  for (let i = 0; i < 150; i++) {
-    const y = rnd() * h
-    g.globalAlpha = (1 - y / h) * (0.25 + rnd() * 0.6)
-    g.fillStyle = '#d9ccff'
-    g.beginPath()
-    g.arc(rnd() * w, y, 0.5 + rnd() * 0.9, 0, 7)
-    g.fill()
-  }
+const put = (el: HTMLElement, r: number) => {
+  el.textContent = fmtR(r)
+  el.className = tone(r)
 }
 
-function draw() {
-  const c = canvas2d($<HTMLCanvasElement>('pcv'))
-  if (!c) return
-  const [g, w, h] = c
-  const all = bars()
-  const right = w - 52
-  const cw = right / all.length
-  const seen = all.slice(0, CUT + shown)
-  const at = risk()
-  const lines = side ? [1000, 1000 - side * at, 1000 + side * at * 2] : []
-  const max = Math.max(...seen.map((b) => b[1]), ...lines) + 3
-  const min = Math.min(...seen.map((b) => b[2]), ...lines) - 3
-  const y = (p: number) => 6 + ((max - p) / (max - min)) * (h - 12)
+type Line = [price: number, color: string, label: string]
+type Chart = {
+  bars: Candle[]
+  cut: number
+  shown: number
+  range: [number, number]
+  hide?: boolean
+  gutter?: number
+  zones?: [number, number, string][]
+  lines?: Line[]
+  marks?: { n: number; p: number; c: string }[]
+}
+
+/** candles up to cut + shown, the rest of the box empty or marked hidden */
+function chart(c: HTMLCanvasElement, o: Chart) {
+  const box = canvas2d(c)
+  if (!box) return
+  const [g, w, h] = box
+  const right = w - (o.gutter ?? 52)
+  const cw = right / o.bars.length
+  const [min, max] = o.range
+  const y = (p: number) => 8 + ((max - p) / (max - min)) * (h - 16)
+  const cx = o.cut * cw
+  const lines = o.lines ?? []
   const step = [5, 10, 20, 25, 50].find((s) => (max - min) / s < 6) ?? 100
   for (let p = Math.ceil(min / step) * step; p < max; p += step) {
     g.fillStyle = 'rgba(160,135,255,.1)'
     g.fillRect(0, Math.round(y(p)), right, 1)
-    if (lines.every((v) => Math.abs(y(v) - y(p)) > 13)) {
+    if (lines.every(([v]) => Math.abs(y(v) - y(p)) > 13)) {
       g.fillStyle = '#a99fc8'
-      g.fillText(p.toLocaleString('en-US'), right + 10, y(p))
+      g.fillText(p.toLocaleString('en-US'), right + 8, y(p))
     }
   }
-  const cx = CUT * cw
-  if (side === null) {
-    const q = g.createLinearGradient(cx, 0, right, 0)
-    q.addColorStop(0, 'rgba(122,82,251,.34)')
-    q.addColorStop(1, 'rgba(122,82,251,.04)')
-    g.fillStyle = q
+  if (o.hide) {
+    g.fillStyle = 'rgba(122,82,251,.16)'
     g.fillRect(cx, 0, right - cx, h)
     g.fillStyle = '#e6deff'
     g.textAlign = 'center'
     g.font = '600 12px Archivo, sans-serif'
-    g.fillText('Next candles hidden', cx + (right - cx) / 2, h / 2)
+    const full = 'Next candles hidden'
+    g.fillText(g.measureText(full).width + 24 < right - cx ? full : 'Hidden', cx + (right - cx) / 2, h / 2)
     g.textAlign = 'left'
     g.font = '500 11px Archivo, sans-serif'
   }
-  if (side) {
-    const zone = (a: number, b: number, color: string) => {
-      g.fillStyle = color
-      g.fillRect(cx, Math.min(y(a), y(b)), right - cx, Math.abs(y(a) - y(b)))
-    }
-    zone(lines[0], lines[2], 'rgba(47,212,176,.14)')
-    zone(lines[0], lines[1], 'rgba(255,107,94,.14)')
-    for (const [p, color, t] of [[lines[1], DN, 'Stop'], [lines[2], UP, 'Target'], [lines[0], '#e6deff', 'Entry']] as [number, string, string][]) {
-      g.fillStyle = color
-      g.fillRect(cx, Math.round(y(p)), right - cx, 1)
-      g.fillText(t, right + 10, y(p))
-    }
+  for (const [a, b, color] of o.zones ?? []) {
+    g.fillStyle = color
+    g.fillRect(cx, Math.min(y(a), y(b)), right - cx, Math.abs(y(a) - y(b)))
   }
-  seen.forEach(([o, hi, lo, cl], i) => {
+  for (const [p, color, t] of lines) {
+    g.fillStyle = color
+    g.fillRect(cx, Math.round(y(p)), right - cx, 1)
+    g.fillText(t, right + 8, y(p))
+  }
+  o.bars.slice(0, o.cut + o.shown).forEach(([op, hi, lo, cl], i) => {
     const x = (i + 0.5) * cw
     const bw = Math.max(2, cw * 0.66)
-    g.fillStyle = cl >= o ? UP : DN
+    g.fillStyle = cl >= op ? UP : DN
     g.fillRect(x - 0.5, y(hi), 1, y(lo) - y(hi))
-    g.fillRect(x - bw / 2, Math.min(y(o), y(cl)), bw, Math.max(1, Math.abs(y(o) - y(cl))))
+    g.fillRect(x - bw / 2, Math.min(y(op), y(cl)), bw, Math.max(1, Math.abs(y(op) - y(cl))))
+  })
+  for (const m of o.marks ?? []) {
+    if (o.shown < m.n) continue
+    g.fillStyle = m.c
+    g.strokeStyle = '#fff'
+    g.lineWidth = 1.5
+    g.beginPath()
+    g.arc((o.cut + m.n - 0.5) * cw, y(m.p), 5, 0, 7)
+    g.fill()
+    g.stroke()
+  }
+}
+
+// ---------- three rounds against the mask ----------
+
+let rounds: Slice[] = []
+let round = 0
+/** -1 sell, 0 skip, 1 buy, null before the choice */
+let side: number | null = null
+let shown = 0
+let you: number[] = []
+let mask: number[] = []
+let timer = 0
+const sum = (a: number[]) => a.reduce((x, v) => x + v, 0)
+const deal = () => (rounds = pickRounds(pool.map((s) => s.symbol), Math.random).map((i) => pool[i]))
+
+function drawPlay() {
+  const B = rounds[round].bars
+  const at = risk(B, K)
+  const L = side ? [1000, 1000 - side * at, 1000 + side * at * 2] : []
+  const seen = B.slice(0, K + shown)
+  chart($<HTMLCanvasElement>('pcv'), {
+    bars: B,
+    cut: K,
+    shown,
+    hide: side === null,
+    range: [Math.min(...seen.map((b) => b[2]), ...L) - 3, Math.max(...seen.map((b) => b[1]), ...L) + 3],
+    zones: side ? [[L[0], L[2], 'rgba(47,212,176,.14)'], [L[0], L[1], 'rgba(255,107,94,.14)']] : [],
+    lines: side ? [[L[1], DN, 'Stop'], [L[2], UP, 'Target'], [L[0], '#e6deff', 'Entry']] : [],
   })
 }
 
-function ask() {
-  clearInterval(timer)
-  shown = 0
-  side = null
-  $('pinfo').textContent = 'Stop 1.5 ATR, target 2R'
-  $('pact').innerHTML = '<div class="three"><button type="button" class="s" data-d="-1">Sell</button><button type="button" class="k" data-d="0">Skip</button><button type="button" class="b" data-d="1">Buy</button></div>'
-  draw()
+function board() {
+  put($('sy'), sum(you))
+  put($('sm'), sum(mask))
+  $('py').textContent = you.map(num).join('  ')
+  $('pm').textContent = mask.map(num).join('  ')
+  $('rn').textContent = `Round ${round + 1} of 3`
 }
 
-/** same rule as a duel: when one candle touches both, the stop wins */
-export function settle(after: Candle[], d: number, at: number): { n: number; r: number; text: string } {
-  if (!d) return { n: after.length, r: 0, text: `Skipped. Price ended ${after[after.length - 1][3] < 1000 ? 'lower' : 'higher'}.` }
-  for (let i = 0; i < after.length; i++) {
-    const [, hi, lo] = after[i]
-    if (d > 0 ? lo <= 1000 - at : hi >= 1000 + at) return { n: i + 1, r: -1, text: 'Stop hit.' }
-    if (d > 0 ? hi >= 1000 + 2 * at : lo <= 1000 - 2 * at) return { n: i + 1, r: 2, text: 'Target hit.' }
+function ask(focus = false) {
+  clearInterval(timer)
+  side = null
+  shown = 0
+  $('mk').className = 'mk'
+  $('ly').textContent = 'You'
+  $('lm').textContent = 'Mask'
+  board()
+  $('pact').innerHTML = '<div class="three"><button type="button" class="s" data-d="-1">Sell</button><button type="button" class="k" data-d="0">Skip</button><button type="button" class="b" data-d="1">Buy</button></div>'
+  drawPlay()
+  if (focus) $('pact').querySelector('button')!.focus({ preventScroll: true })
+}
+
+function finish(d: number, m: number, a: number, b: number) {
+  you.push(a)
+  mask.push(b)
+  board()
+  $('mk').className = `mk ${a > b ? 'lost' : a < b ? 'won' : ''}`
+  const s = rounds[round]
+  const day = new Date(s.time * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+  const did = d ? (d > 0 ? 'You bought' : 'You sold') : 'You skipped'
+  const what = `${did}, the mask ${m > 0 ? 'bought' : 'sold'}. ${s.symbol} M15, ${day}.`
+  if (round < 2) {
+    $('pact').innerHTML = `<div class="res"><b class="${tone(a)}">${fmtR(a)}</b><span>${what}</span><button type="button" class="lbtn sm" id="nx">Next round</button></div>`
+    $('nx').onclick = () => {
+      round++
+      ask(true)
+    }
+    return
   }
-  return { n: after.length, r: ((after[after.length - 1][3] - 1000) * d) / at, text: 'Closed at the end of the slice.' }
+  const w = sum(you) - sum(mask)
+  const head = w > 0.005 ? 'You win' : w < -0.005 ? 'Mask wins' : 'Draw'
+  $('pact').innerHTML = `<div class="res end"><b>${head}</b><span>${what}</span><div class="two3"><button type="button" class="lbtn gh sm" id="ag">Play again</button><a class="lbtn sm" href="#join" data-pane="register">Duel a friend</a></div></div>`
+  $('ag').onclick = () => {
+    round = 0
+    you = []
+    mask = []
+    deal()
+    ask(true)
+  }
 }
 
 function choose(d: number) {
   side = d
-  const res = settle(bars().slice(CUT), d, risk())
-  const end = () => {
-    const s = slices[index]
-    $('pinfo').textContent = `${s.symbol} M15, ${new Date(s.time * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`
-    $('pact').innerHTML = `<div class="res"><b class="${tone(res.r)}">${fmtR(res.r)}</b><span>${res.text}</span><button type="button" class="lbtn sm" id="pnx">Next slice</button></div>`
-    $('pnx').onclick = () => {
-      index = (index + 1) % slices.length
-      ask()
-      $('pact').querySelector('button')!.focus({ preventScroll: true })
-    }
+  const B = rounds[round].bars
+  const A = B.slice(K)
+  const at = risk(B, K)
+  const m = maskSide(B, K)
+  const a = settle(A, d, at)
+  const b = settle(A, m, at)
+  const n = Math.max(a.n, b.n)
+  $('ly').textContent = d ? (d > 0 ? 'You bought' : 'You sold') : 'You skipped'
+  $('lm').textContent = m > 0 ? 'Mask bought' : 'Mask sold'
+  $('pact').innerHTML = `<div class="res"><span>The mask ${m > 0 ? 'bought' : 'sold'}. Playing the next candles.</span></div>`
+  if (calm.matches || !n) {
+    shown = n
+    drawPlay()
+    return finish(d, m, a.r, b.r)
   }
-  $('pact').innerHTML = '<div class="res"><span>Playing the next candles</span></div>'
-  if (calm.matches) {
-    shown = res.n
-    draw()
-    return end()
-  }
+  drawPlay()
   timer = window.setInterval(() => {
     shown++
-    draw()
-    if (shown < res.n) return
+    drawPlay()
+    if (shown < n) return
     clearInterval(timer)
-    end()
-  }, 70)
+    finish(d, m, a.r, b.r)
+  }, 90)
+}
+
+// ---------- one chart, two orders: the page scroll runs the candles ----------
+
+const G = trial.duo as { cut: number; label: string; bars: Candle[] }
+const gat = risk(G.bars, G.cut)
+const GA = G.bars.slice(G.cut)
+const red = settle(GA, -1, gat)
+const blue = settle(GA, 1, gat)
+const range: [number, number] = [Math.min(...G.bars.map((b) => b[2]), 1000 - 2 * gat) - 2, Math.max(...G.bars.map((b) => b[1]), 1000 + 2 * gat) + 2]
+const RED = '#ff8a80'
+const BLUE = '#8fb0ff'
+let steps: HTMLElement[] = []
+
+function drawDuo() {
+  // the reader's line: middle of the screen, lower on phones, where the sticky chart covers the top
+  const at = innerHeight * (innerWidth <= 900 ? 0.66 : 0.5)
+  const boxes = steps.map((s) => s.getBoundingClientRect())
+  let k = 0
+  boxes.forEach((r, i) => {
+    if (r.top <= at) k = i
+  })
+  const p = Math.max(0, Math.min(1, (at - boxes[2].top) / (boxes[2].height * 0.9)))
+  const n = k < 2 ? 0 : k > 2 ? GA.length : Math.round(p * GA.length)
+  steps.forEach((s, i) => {
+    s.classList.toggle('on', i === k)
+    s.classList.toggle('past', i < k)
+  })
+  put($('ra'), runningR(GA, -1, gat, red, n))
+  put($('rb'), runningR(GA, 1, gat, blue, n))
+  $('dw').textContent = k === 3 ? G.label : k === 2 ? `Hour ${n} of ${GA.length}` : 'Market hidden'
+  chart($<HTMLCanvasElement>('dcv'), {
+    bars: G.bars,
+    cut: G.cut,
+    shown: n,
+    hide: k < 1,
+    range,
+    gutter: 66,
+    lines: k ? [[1000, '#e6deff', 'Entry'], [1000 + gat, RED, 'Red stop'], [1000 - gat, BLUE, 'Blue stop'], [1000 + 2 * gat, BLUE, 'Blue +2R'], [1000 - 2 * gat, RED, 'Red +2R']] : [],
+    marks: [{ n: red.n, p: 1000 + gat, c: '#d8303a' }, { n: blue.n, p: 1000 + 2 * gat, c: '#3b62f0' }],
+  })
 }
 
 export function startLanding() {
@@ -147,22 +239,37 @@ export function startLanding() {
     if (b) choose(Number(b.dataset.d))
   }
   const land = $('land')
-  const scene = land.querySelector<HTMLElement>('.scene')!
+  // hover light on the feature cards
   land.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return
-    scene.style.setProperty('--px', (e.clientX / innerWidth - 0.5).toFixed(3))
-    scene.style.setProperty('--py', (e.clientY / innerHeight - 0.5).toFixed(3))
     const card = (e.target as HTMLElement).closest<HTMLElement>('.ft')
     if (!card) return
     const r = card.getBoundingClientRect()
     card.style.setProperty('--mx', `${e.clientX - r.left}px`)
     card.style.setProperty('--my', `${e.clientY - r.top}px`)
   })
+  steps = [...land.querySelectorAll<HTMLElement>('.st li')]
+  let queued = 0
+  addEventListener(
+    'scroll',
+    () => {
+      if (queued || document.body.dataset.view !== 'login') return
+      queued = requestAnimationFrame(() => {
+        queued = 0
+        drawDuo()
+      })
+    },
+    { passive: true },
+  )
+  deal()
   ask()
-  stars()
+  drawDuo()
   new ResizeObserver(() => {
-    draw()
-    stars()
+    drawPlay()
+    drawDuo()
   }).observe(land)
-  void document.fonts.ready.then(draw)
+  void document.fonts.ready.then(() => {
+    drawPlay()
+    drawDuo()
+  })
 }

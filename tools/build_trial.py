@@ -1,10 +1,12 @@
-"""Three real M15 slices for "Try one round" on the landing page -> web/src/home/trial.json.
+"""Landing data -> web/src/home/trial.json: a pool of real M15 slices for the three rounds against the mask
+(the page picks three of different pairs), and the sample duel on XAUUSD H1 for "Same slice, opposite orders".
 
 Prices are normalised to 1000 at the cut. The pair and date are in the file too: the page shows them after the choice.
 Run again after a data rebuild only if the market start years changed.
 """
 import json
 import random
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -12,6 +14,9 @@ import pyarrow.parquet as pq
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / 'data' / 'build'
 BEFORE, AFTER = 55, 44
+PER_PAIR = 3
+# sample duel: 48 hours before the cut, 24 after; seller stopped, buyer reaches +2R
+DUO_CUT, DUO_BEFORE, DUO_AFTER = 1752148800, 48, 24
 random.seed(20261202)
 
 
@@ -42,9 +47,27 @@ def slice_of(sym):
 since = {}
 for s in json.loads((BUILD / 'symbols.json').read_text('utf8')):
     man = json.loads((BUILD / s['symbol'] / 'manifest.json').read_text('utf8'))
-    from datetime import datetime, timezone
     since[s['symbol']] = datetime.fromtimestamp(min(c['from'] for c in man['timeframes']['M1']), timezone.utc).year
-out = {'since': since, 'cut': BEFORE, 'slices': [slice_of(s) for s in ('XAUUSD', 'BTCUSD', 'EURUSD')]}
+
+
+def duo():
+    man = json.loads((BUILD / 'XAUUSD' / 'manifest.json').read_text('utf8'))
+    rows = []
+    for c in man['timeframes']['H1']:
+        if c['to'] >= DUO_CUT - DUO_BEFORE * 3600 and c['from'] <= DUO_CUT + DUO_AFTER * 3600:
+            t = pq.read_table(BUILD / 'XAUUSD' / c['file']).to_pydict()
+            rows += zip(t['time'], t['open'], t['high'], t['low'], t['close'])
+    i = next(j for j, r in enumerate(rows) if r[0] == DUO_CUT)
+    part = rows[i - DUO_BEFORE:i + DUO_AFTER]
+    z = rows[i - 1][4]
+    k = 20 / (sum(r[2] - r[3] for r in rows[i - 14:i]) / 14 * 1.5)  # 1R = 20 points on screen
+    day = datetime.fromtimestamp(DUO_CUT, timezone.utc)
+    return {'cut': DUO_BEFORE, 'label': f'XAUUSD H1, {day.day} {day:%b %Y}', 'bars': [[round((p - z) * k + 1000, 2) for p in r[1:5]] for r in part]}
+
+
+# US100 closes every day: no 99 M15 candles in a row without a gap, so it is left out
+pairs = ('XAUUSD', 'EURUSD', 'USDJPY', 'BTCUSD')
+out = {'since': since, 'cut': BEFORE, 'slices': [slice_of(s) for s in pairs for _ in range(PER_PAIR)], 'duo': duo()}
 dst = ROOT / 'web' / 'src' / 'home' / 'trial.json'
 dst.write_text(json.dumps(out, separators=(',', ':')) + '\n', 'utf8')
-print(dst, dst.stat().st_size, since, [(s['symbol'], s['time']) for s in out['slices']])
+print(dst, dst.stat().st_size, since, len(out['slices']), 'slices', out['duo']['label'])
