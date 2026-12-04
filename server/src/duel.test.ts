@@ -427,3 +427,38 @@ test('random opponent: queue, match only while the creator is in the lobby, same
   assert.equal((await a('POST', `/api/duels/${qa.code}/rounds/1/start`)).body.waiting, 'ready', 'alice now waits for carol to be ready')
   assert.equal((await e('POST', '/api/duels/match', Q)).body.code !== qa.code, true, 'a full duel leaves the queue')
 })
+
+test('rematch: same settings, new slices, both players land in the one new duel', async () => {
+  const { client } = setup()
+  const [a, b, c] = [client(), client(), client()]
+  await a('POST', '/api/auth/guest', { nickname: 'alice' })
+  await b('POST', '/api/auth/guest', { nickname: 'bob' })
+  await c('POST', '/api/auth/guest', { nickname: 'carol' })
+  const { code } = (await a('POST', '/api/duels', { mode: 'async', ...PARAMS, rounds: 1, hardcore: true })).body
+  await b('POST', `/api/duels/${code}/join`)
+  assert.equal((await a('POST', `/api/duels/${code}/rematch`)).status, 409, 'not finished yet')
+  await a('POST', `/api/duels/${code}/rounds/1/start`)
+  await b('POST', `/api/duels/${code}/rounds/1/start`)
+  await a('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'skip' })
+  await b('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'skip' })
+  assert.equal((await a('GET', `/api/duels/${code}`)).body.rematch, null)
+  assert.equal((await c('POST', `/api/duels/${code}/rematch`)).status, 403, 'only the two players')
+
+  const r1 = (await b('POST', `/api/duels/${code}/rematch`)).body
+  assert.notEqual(r1.code, code)
+  assert.deepEqual((await a('GET', `/api/duels/${code}`)).body.rematch, { code: r1.code, by: 'bob', joined: false }, 'alice sees bob asked')
+  assert.deepEqual((await b('POST', `/api/duels/${r1.code}/rounds/1/start`)).body, { waiting: 'join', round: 1, rounds: 1, opponent: null, rematch: 'alice' })
+
+  const r2 = (await a('POST', `/api/duels/${code}/rematch`)).body
+  assert.equal(r2.code, r1.code, 'alice joins bob\'s rematch')
+  assert.equal((await a('GET', `/api/duels/${code}`)).body.rematch.joined, true)
+  assert.equal((await b('POST', `/api/duels/${code}/rematch`)).body.code, r1.code, 'asking again changes nothing')
+  const next = (await a('GET', `/api/duels/${r1.code}`)).body
+  assert.deepEqual([next.rounds.length, next.analysisSec, next.hardcore, next.sync], [1, 60, true, true], 'same settings')
+  assert.equal(next.players.length, 2)
+
+  const { code: solo } = (await a('POST', '/api/duels', { mode: 'solo', ...PARAMS, rounds: 1 })).body
+  await a('POST', `/api/duels/${solo}/rounds/1/start`)
+  await a('POST', `/api/duels/${solo}/rounds/1/decide`, { side: 'skip' })
+  assert.equal((await a('POST', `/api/duels/${solo}/rematch`)).status, 409, 'solo: play again instead')
+})

@@ -243,13 +243,15 @@ export class DuelUI {
     this.lobby.el.innerHTML = `<div class="dwait-card">
       <span class="dwait-dot" aria-hidden="true"></span>
       <h2>Round ${w.round} of ${w.rounds}</h2>
-      <p>${w.matching
+      <p>${w.rematch
+        ? `Waiting for <b>${esc(w.rematch)}</b> to accept the rematch. They see it on the result page of your last duel. Same settings, new charts.`
+        : w.matching
         ? `Looking for a random opponent with the same rounds and time. Keep this screen open: the round starts as soon as someone joins. Or invite a friend with the code <code>${esc(code)}</code>.`
         : w.waiting === 'join'
           ? `Waiting for an opponent to join. Send them the code <code>${esc(code)}</code>.`
           : `Waiting for ${who} to be ready. The round and its timer start for both of you at the same moment.`}</p>
       <div class="dwait-act">
-        ${w.waiting === 'join' ? `<button type="button" class="btn${w.matching ? '' : ' pri'}" data-w="copy">Copy invite link</button>` : ''}
+        ${w.waiting === 'join' && !w.rematch ? `<button type="button" class="btn${w.matching ? '' : ' pri'}" data-w="copy">Copy invite link</button>` : ''}
         <button type="button" class="btn" data-w="back">${w.matching ? 'Stop searching' : 'Back to the duel'}</button>
       </div>
     </div>`

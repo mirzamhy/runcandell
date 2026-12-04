@@ -159,6 +159,8 @@ export interface DuelDetail extends Omit<DuelParams, 'rounds' | 'runMinutes'> {
   sync?: boolean
   players: DuelPlayer[]
   rounds: number | DuelRoundResult[]
+  /** finished duel: the rematch one of you asked for, and whether you are in it */
+  rematch?: { code: string; by: string | null; joined: boolean } | null
 }
 
 export interface DuelRoundResult {
@@ -258,6 +260,8 @@ export interface StartWait {
   opponent: string | null
   /** in the random-opponent queue: anyone who looks for an opponent with these settings can land here */
   matching?: true
+  /** rematch: the opponent from the finished duel, who has not accepted yet */
+  rematch?: string
 }
 /** sync duel: you locked in, the result runs once your opponent decided */
 export interface DecideWait {
@@ -289,6 +293,8 @@ export interface DecideResult {
 export const duelApi = {
   create: (p: DuelParams) => call<{ code: string }>('POST', '/duels', p),
   /** random opponent: joins someone waiting with the same rounds and time, or queues a new duel */
+  /** rematch a finished duel: the first to ask makes it, the other lands in the same one */
+  rematch: (code: string) => call<{ code: string }>('POST', `/duels/${encodeURIComponent(code)}/rematch`),
   match: (p: { rounds: number; analysisSec: number }) => call<{ code: string; matched: boolean }>('POST', '/duels/match', p),
   list: () => call<{ items: DuelListItem[] }>('GET', '/duels'),
   get: (code: string) => call<DuelDetail>('GET', `/duels/${encodeURIComponent(code)}`),

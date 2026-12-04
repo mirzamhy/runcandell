@@ -203,7 +203,18 @@ async function renderDuel(code: string) {
   let actions = '<button type="button" class="btn" data-a="refresh">Check again</button>'
   if (done) {
     word = !b ? 'FINISHED' : Math.abs(ra - rb) < 0.005 ? 'DRAW' : ra > rb ? 'VICTORY' : 'DEFEAT'
-    actions = '<button type="button" class="btn" data-a="share">Share result</button><button type="button" class="btn" data-a="again">Play again</button>'
+    const shareBtn = '<button type="button" class="btn" data-a="share">Share result</button>'
+    if (solo || !b) actions = `${shareBtn}<button type="button" class="btn pri" data-a="again">Play again</button>`
+    else {
+      const re = d.rematch
+      const asked = re && !re.joined && re.by !== me.nickname
+      if (asked) sub = `<b>${esc(b.nickname)}</b> wants a rematch. Same settings, new charts.`
+      const main = re?.joined
+        ? `<a class="btn pri" href="${duelUrl(re.code)}">Open the rematch</a>`
+        : `<button type="button" class="btn pri" data-a="rematch">${asked ? 'Accept rematch' : 'Rematch'}</button>`
+      actions = `${main}<button type="button" class="btn" data-a="match">New opponent</button>${shareBtn}`
+    }
+    watchRematch(d, !!b && !solo)
   } else if (d.nextRound) {
     sub = `${params}. ${extra}. The timer starts when the round opens.`
     actions = `<a class="btn big" href="${playUrl(d.code, d.nextRound)}">Play round ${d.nextRound}</a>`
@@ -236,6 +247,26 @@ async function renderDuel(code: string) {
   open(rounds[0].round)
 }
 
+// a finished duel with an opponent: notice when they ask for a rematch, without a reload
+let rematchPoll = 0
+function watchRematch(d: DuelDetail, on: boolean) {
+  clearInterval(rematchPoll)
+  if (!on || d.rematch?.joined) return
+  const seen = d.rematch?.code ?? ''
+  rematchPoll = window.setInterval(async () => {
+    if (document.hidden) return
+    try {
+      const now = await duelApi.get(d.code)
+      if ((now.rematch?.code ?? '') === seen) return
+      clearInterval(rematchPoll)
+      if (now.rematch && now.rematch.by !== me.nickname) toast(`${now.rematch.by ?? 'Your opponent'} wants a rematch.`)
+      await renderDuel(d.code)
+    } catch {
+      // try again on the next tick
+    }
+  }, 4000)
+}
+
 function share(d: DuelDetail) {
   const rounds = d.rounds as DuelRoundResult[]
   const opp = d.players.find((p) => p.nickname !== me.nickname) ?? null
@@ -259,10 +290,20 @@ app.addEventListener('click', async (e) => {
   const a = el.dataset.a
   if (a === 'link') return void copyText(location.origin + duelUrl(d.code), 'Link copied. Send it to your opponent.')
   if (a === 'share') return share(d)
-  if (a !== 'join' && a !== 'again' && a !== 'refresh') return
+  if (a !== 'join' && a !== 'again' && a !== 'refresh' && a !== 'rematch' && a !== 'match') return
   el.disabled = true
+  const label = el.textContent
   try {
     if (a === 'join') await duelApi.join(d.code)
+    if (a === 'rematch' || a === 'match') {
+      el.textContent = a === 'rematch' ? 'Setting up the rematch…' : 'Looking for an opponent…'
+      const total = (d.rounds as DuelRoundResult[]).length
+      const { code } = a === 'rematch' ? await duelApi.rematch(d.code) : await duelApi.match({ rounds: total, analysisSec: d.analysisSec })
+      clearInterval(rematchPoll)
+      // straight into round 1: its lobby waits for the other player
+      location.href = playUrl(code, 1)
+      return
+    }
     if (a === 'again') {
       el.textContent = 'Picking chart slices…'
       const { code } = await duelApi.create({ mode: d.mode, rounds: (d.rounds as DuelRoundResult[]).length, analysisSec: d.analysisSec, pair: d.pair ?? 'random', hardcore: d.hardcore })
@@ -274,7 +315,7 @@ app.addEventListener('click', async (e) => {
   } catch (err) {
     toast((err as Error).message)
     el.disabled = false
-    if (a === 'again') el.textContent = 'Play again'
+    el.textContent = label
   }
 })
 

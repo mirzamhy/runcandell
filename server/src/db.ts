@@ -164,6 +164,11 @@ const MIGRATIONS = [
   ALTER TABLE duels ADD COLUMN public INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE duels ADD COLUMN seen_at INTEGER;
   `,
+  // rematch: the new duel points at the finished one; both players land in the same new duel
+  `
+  ALTER TABLE duels ADD COLUMN rematch_of INTEGER REFERENCES duels(id);
+  CREATE INDEX duels_rematch ON duels(rematch_of);
+  `,
 ]
 
 export function openDb(path: string): DatabaseSync {

@@ -62,6 +62,8 @@ interface DuelRow {
   /** 1 = in the random-opponent queue */
   public: number
   seen_at: number | null
+  /** the finished duel this one is a rematch of */
+  rematch_of: number | null
 }
 interface RoundRow {
   round_no: number
@@ -269,20 +271,27 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     hardcore: boolean
     pair: string
     public: boolean
+    rematchOf?: number
   }
+  const rematchOf = (id: number) => db.prepare('SELECT * FROM duels WHERE rematch_of = ? ORDER BY id LIMIT 1').get(id) as DuelRow | undefined
   const createDuel = async (userId: number, o: NewDuel) => {
     const src = needSource()
     const available = await src.symbols()
     const chosen = await pickRounds(src, o.pair === 'random' ? available : [o.pair], o.rounds, o.runMinutes)
+    // both players may ask for the rematch at once: whoever got here second uses the first one's duel
+    if (o.rematchOf !== undefined) {
+      const first = rematchOf(o.rematchOf)
+      if (first) return first.code
+    }
     let code = ''
     for (let i = 0; i < 8; i++) code += CODE_CHARS[randomInt(0, CODE_CHARS.length)]
     db.exec('BEGIN')
     try {
       const r = db
         .prepare(
-          "INSERT INTO duels (code, mode, rounds, analysis_sec, run_minutes, hardcore, pair, status, created_by, created_at, sync, public, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
+          "INSERT INTO duels (code, mode, rounds, analysis_sec, run_minutes, hardcore, pair, status, created_by, created_at, sync, public, seen_at, rematch_of) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)",
         )
-        .run(code, o.mode, o.rounds, o.analysisSec, o.runMinutes, o.hardcore ? 1 : 0, o.pair, userId, now(), o.mode === 'async' ? 1 : 0, o.public ? 1 : 0, o.public ? now() : null)
+        .run(code, o.mode, o.rounds, o.analysisSec, o.runMinutes, o.hardcore ? 1 : 0, o.pair, userId, now(), o.mode === 'async' ? 1 : 0, o.public ? 1 : 0, o.public ? now() : null, o.rematchOf ?? null)
       const id = Number(r.lastInsertRowid)
       chosen.forEach((x, i) => db.prepare('INSERT INTO duel_rounds (duel_id, round_no, cut_time, k, symbol) VALUES (?, ?, ?, ?, ?)').run(id, i + 1, x.cut, x.k, x.symbol))
       db.prepare('INSERT INTO duel_players (duel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, userId, now())
@@ -408,14 +417,52 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
         })),
       }
     })
+    // a rematch someone asked for: who, and whether you are in it already
+    const re = done ? rematchOf(d.id) : undefined
+    const rematch = re
+      ? { code: re.code, by: ps.find((p) => p.user_id === re.created_by)?.nickname ?? null, joined: isMember(re.id, user.id) }
+      : null
     return c.json({
       ...params,
       member: true,
       status,
+      rematch,
       nextRound: currentRound(d, user.id),
       players: players(d.id).map((p) => ({ nickname: p.nickname, finished: p.finished_at !== null, totalR: done || (p.user_id === user.id && !isSync(d)) ? p.total_r : null })),
       rounds,
     })
+  })
+
+  /**
+   * Rematch a finished duel against the same opponent: the first to ask makes a new duel with the same settings
+   * (new chart slices), the second lands in that same duel. Answers its code; round 1's lobby waits for the other.
+   */
+  app.post('/api/duels/:code/rematch', async (c) => {
+    const user = c.get('user')
+    const d = duelByCode(c.req.param('code'))
+    if (!isMember(d.id, user.id)) throw new HttpError(403, 'You are not a player in this duel.')
+    sweep(d)
+    const ps = players(d.id)
+    const status = (db.prepare('SELECT status FROM duels WHERE id = ?').get(d.id) as { status: string }).status
+    if (status !== 'done') throw new HttpError(409, 'Finish this duel first.')
+    if (d.mode !== 'async' || ps.length < 2) throw new HttpError(409, 'A rematch needs an opponent. Play again instead.')
+    let code = rematchOf(d.id)?.code
+    code ??= await createDuel(user.id, {
+      mode: 'async',
+      rounds: d.rounds,
+      analysisSec: d.analysis_sec,
+      runMinutes: d.run_minutes,
+      hardcore: !!d.hardcore,
+      pair: d.pair,
+      public: false,
+      rematchOf: d.id,
+    })
+    const next = duelByCode(code)
+    if (!isMember(next.id, user.id)) {
+      if (players(next.id).length >= 2) throw new HttpError(409, 'This rematch is full.')
+      db.prepare('INSERT INTO duel_players (duel_id, user_id, joined_at) VALUES (?, ?, ?)').run(next.id, user.id, now())
+    }
+    return c.json({ code })
   })
 
   app.post('/api/duels/:code/join', (c) => {
@@ -458,7 +505,16 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
       if (r.started_at === null) {
         // a queued duel stays matchable only while its creator sits in this lobby
         if (!opp && d.public) db.prepare('UPDATE duels SET seen_at = ? WHERE id = ?').run(now(), d.id)
-        return c.json({ waiting: opp ? 'ready' : 'join', round: n, rounds: d.rounds, opponent: opp?.nickname ?? null, ...(!opp && d.public ? { matching: true } : {}) })
+        // rematch: the opponent from the finished duel is the one expected
+        const invited = !opp && d.rematch_of !== null ? players(d.rematch_of).find((p) => p.user_id !== user.id)?.nickname : undefined
+        return c.json({
+          waiting: opp ? 'ready' : 'join',
+          round: n,
+          rounds: d.rounds,
+          opponent: opp?.nickname ?? null,
+          ...(!opp && d.public ? { matching: true } : {}),
+          ...(invited ? { rematch: invited } : {}),
+        })
       }
     }
     const { m1, cut, norm } = await cutContext(m, r)
