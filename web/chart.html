@@ -76,18 +76,6 @@
           <button type="button" id="fs-btn" class="it ico x-tool" title="Fullscreen" aria-label="Fullscreen" aria-pressed="false">
             <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" /></svg>
           </button>
-          <div class="rp" id="replay-bar" role="toolbar" aria-label="Replay controls" hidden>
-            <span class="clock" data-r="clock"></span>
-            <button type="button" data-r="play" class="play"></button>
-            <button type="button" class="it ico" data-r="back" title="Back one candle, undoing trades after it (Shift + Left arrow)" aria-label="Back one candle"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3v10M13 3.5L6.5 8l6.5 4.5z" /></svg></button>
-            <button type="button" class="it ico" data-r="step" title="Next candle (Shift + Right arrow)" aria-label="Next candle"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 3v10M3 3.5L9.5 8 3 12.5z" /></svg></button>
-            <select data-r="speed" aria-label="Speed"></select>
-            <button type="button" class="it rp-x" data-r="restart" title="Restart from the start point">Restart</button>
-            <button type="button" class="it rp-x" data-r="exit">Exit replay</button>
-            <button type="button" class="it ico" data-r="more" title="Replay options" aria-label="Replay options">
-              <svg class="i dots" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg>
-            </button>
-          </div>
           <button type="button" id="tb-more" class="it ico" title="More" aria-label="More chart options">
             <svg class="i dots" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg>
           </button>
@@ -117,9 +105,13 @@
           <div class="pick-line" id="pick-line" hidden><span class="pick-tag"></span></div>
           <div class="pick-line pick-mark" id="pick-mark" hidden><span class="pick-tag"></span></div>
           <div class="pick-bar" id="pick-bar" role="dialog" aria-label="Choose the replay start" hidden>
+            <span class="pick-modes" role="group" aria-label="How to choose the start">
+              <button type="button" data-p="bar" aria-pressed="true" title="Click or drag on the chart">Select bar</button>
+              <button type="button" data-p="date" aria-pressed="false" title="Start at a date and time">Date…</button>
+              <button type="button" data-p="random" aria-pressed="false" title="Start at a random point">Random</button>
+            </span>
             <span class="pick-msg" id="pick-msg" aria-live="polite"></span>
             <span class="pick-acts">
-              <button type="button" data-p="random" title="Random point (you can still move it)">Random</button>
               <button type="button" data-p="cancel" title="Cancel (Esc)">Cancel</button>
               <button type="button" data-p="start" class="primary" title="Start replay (Enter)" hidden>Start replay</button>
             </span>
@@ -127,6 +119,31 @@
           <div class="pick-bar" id="price-pick" hidden></div>
           <div class="mq5-mini" id="mq5-mini" hidden></div>
           <div class="overlay" id="overlay" hidden></div>
+        </div>
+        <!-- replay controls: a strip under the chart, as in TradingView -->
+        <div class="rp" id="replay-bar" role="toolbar" aria-label="Replay controls" hidden>
+          <span class="rp-split">
+            <button type="button" class="it rp-pick" data-r="pick" title="Choose a new start">
+              <svg class="i" viewBox="0 0 16 16" aria-hidden="true" data-o="pick-icon"><path d="M3 2.5v11M14 8H6.5M9.5 5L6.5 8l3 3" /></svg><span data-o="pick-label">Select bar</span>
+            </button>
+            <button type="button" class="it ico rp-chev" data-r="pickmenu" aria-haspopup="menu" title="Select starting point" aria-label="Select starting point">
+              <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 10L8 6.5l3.5 3.5" /></svg>
+            </button>
+          </span>
+          <span class="clock" data-r="clock"></span>
+          <button type="button" data-r="play" class="play"></button>
+          <button type="button" class="it ico" data-r="back" title="Back one candle, undoing trades after it (Shift + Left arrow)" aria-label="Back one candle"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3v10M13 3.5L6.5 8l6.5 4.5z" /></svg></button>
+          <button type="button" class="it ico" data-r="step" title="Next candle (Shift + Right arrow)" aria-label="Next candle"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 3v10M3 3.5L9.5 8 3 12.5z" /></svg></button>
+          <select data-r="speed" aria-label="Speed"></select>
+          <span class="rp-end">
+            <button type="button" class="it rp-x" data-r="restart" title="Restart from the start point">Restart</button>
+            <button type="button" class="it ico" data-r="more" title="Replay options" aria-label="Replay options">
+              <svg class="i dots" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg>
+            </button>
+            <button type="button" class="it ico rp-close" data-r="exit" title="Exit replay" aria-label="Exit replay">
+              <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+            </button>
+          </span>
         </div>
       </section>
 

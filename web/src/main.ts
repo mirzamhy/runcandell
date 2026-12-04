@@ -44,7 +44,7 @@ import { ChartTypes, KINDS } from './charttype'
 import { openMenu, type MenuItem } from './ctxmenu'
 import { DrawingLayer, type Drawing } from './drawings'
 import { askClear, DrawTools, magnetLabel } from './drawtools'
-import { ask, askText } from './shared/ask'
+import { ask, askDate, askText } from './shared/ask'
 import { DEFAULT_CONFIG } from './engine/account'
 import { IndicatorManager } from './indicators/manager'
 import type { IndicatorConfig } from './indicators/registry'
@@ -119,6 +119,23 @@ const pickMark = $('pick-mark')
 const pickDim = $('pick-dim')
 const pickMsg = $('pick-msg')
 const pickStartBtn = pickBar.querySelector<HTMLButtonElement>('[data-p="start"]')!
+/** how the replay start was last chosen; the main replay-bar button repeats it */
+type StartMode = 'bar' | 'date' | 'first' | 'random'
+const START_LABEL: Record<StartMode, string> = { bar: 'Select bar', date: 'Select date', first: 'First available date', random: 'Select random bar' }
+/** icon paths per mode (16 x 16): bar |<-, calendar, first |<<, dice */
+const START_ICON: Record<StartMode, string> = {
+  bar: '<path d="M3 2.5v11M14 8H6.5M9.5 5L6.5 8l3 3" />',
+  date: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5" /><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" />',
+  first: '<path d="M3 2.5v11M13.5 4L9 8l4.5 4M9.5 4L5 8l4.5 4" />',
+  random: '<rect x="2.5" y="2.5" width="11" height="11" rx="2.5" /><circle cx="5.8" cy="5.8" r=".9" /><circle cx="10.2" cy="10.2" r=".9" /><circle cx="8" cy="8" r=".9" />',
+}
+const showStartMode = (m: StartMode) => {
+  replayBar.querySelector('[data-o="pick-label"]')!.textContent = START_LABEL[m]
+  replayBar.querySelector('[data-o="pick-icon"]')!.innerHTML = START_ICON[m]
+  replayBar.querySelector('[data-r="pick"]')!.setAttribute('title', m === 'bar' ? 'Select bar: click or drag on the chart to choose the start' : START_LABEL[m])
+}
+let startMode: StartMode = (['bar', 'date', 'first', 'random'] as const).find((m) => m === localStorage.getItem('rc.replayStart')) ?? 'bar'
+showStartMode(startMode)
 const tradeEl = $('trade')
 const viewBtn = $<HTMLButtonElement>('view-btn')
 const modeSel = $<HTMLSelectElement>('mode-sel')
@@ -1733,11 +1750,11 @@ function setPicking(on: boolean, at: number | null = null) {
 
 /** candle label as on the chart's time axis */
 const candleLabel = (t: number) => formatWall(displayTime(t), tf !== 'D1')
-/** index of the candle at x (clamped to the loaded bars), or null off the plot */
+/** index of the candle at x (clamped to the candles on the chart: in replay only up to the replay point), or null off the plot */
 function indexAtX(x: number): number | null {
-  if (x < 0 || x > chart.timeScale().width() || !store.bars.length) return null
+  if (x < 0 || x > chart.timeScale().width() || !shown.length) return null
   const l = chart.timeScale().coordinateToLogical(x)
-  return l === null ? null : Math.max(0, Math.min(Math.round(l), store.bars.length - 1))
+  return l === null ? null : Math.max(0, Math.min(Math.round(l), shown.length - 1))
 }
 const pickIndex = () => (pickTime === null ? null : Math.floor(store.indexOfTime(pickTime) + 1e-6))
 
@@ -1764,12 +1781,54 @@ function syncPick() {
   pickStartBtn.hidden = pickTime === null
   pickMsg.innerHTML =
     pickTime === null
-      ? '<b>Click a candle</b> to start there. <small>Drag to scroll the chart. Candles after the cursor are hidden.</small>'
-      : `Start from <b>${candleLabel(pickTime)}</b> <small>· drag the line or use ← →, or click any candle to start there</small>`
+      ? '<b>Click a candle</b> to start there <small>· drag to scroll</small>'
+      : `Start <b>${candleLabel(pickTime)}</b> <small>· drag the line or ← →</small>`
+}
+
+function setStartMode(m: StartMode) {
+  startMode = m
+  localStorage.setItem('rc.replayStart', m)
+  showStartMode(m)
+}
+
+/** first candle with a week of history before it (indicators need some) */
+const firstStart = () => manifest.timeframes.M1[0].from + 7 * 86400
+
+/** start the replay at once at time t: the end of the candle of this timeframe that holds t */
+function startAt(t: number) {
+  void startReplay(t - (t % store.tfSec) + store.tfSec - 1)
+}
+
+/** TradingView's "Select date": a date and time, then the replay starts there */
+async function startAtDate() {
+  const m1 = manifest.timeframes.M1
+  const z = tf === 'D1' ? 'UTC' : zone
+  const v = toInputValue(displayTime(replay?.cursorTime ?? store.bars[store.bars.length - 1]?.time ?? firstStart()))
+  const ymd = (t: number) => toInputValue(displayTime(t)).slice(0, 10)
+  const got = await askDate({ date: v.slice(0, 10), time: v.slice(11, 16) }, { min: ymd(m1[0].from), max: ymd(m1[m1.length - 1].to), first: 'Select the first available day' })
+  if (got === null) return
+  setStartMode(got === 'first' ? 'first' : 'date')
+  if (got === 'first') return startAt(firstStart())
+  const t = parseZoned(`${got.date}T${got.time}`, z)
+  if (t === null) return toast('Choose a date and time.', 'bad')
+  if (t < m1[0].from || t > m1[m1.length - 1].to) return toast('No candles at that date.', 'bad')
+  startAt(Math.max(t, firstStart()))
+}
+
+/** run a start mode: bar = pick on the chart, the others start at once */
+async function runStart(m: StartMode) {
+  if (m === 'date') return startAtDate()
+  setStartMode(m)
+  if (m === 'random') return startRandom()
+  if (m === 'first') return startAt(firstStart())
+  // bar: pick on the chart. In replay the candles after the replay point stay hidden, as in
+  // TradingView; Cancel goes back to this replay, a new start replaces it.
+  stopPlay()
+  setPicking(true)
 }
 
 function placePick(i: number) {
-  const b = store.bars[Math.max(0, Math.min(i, store.bars.length - 1))]
+  const b = store.bars[Math.max(0, Math.min(i, shown.length - 1))]
   if (!b) return
   pickTime = b.time
   syncPick()
@@ -1788,13 +1847,9 @@ function nudgePick(step: number) {
   }
 }
 
-async function pickRandom() {
-  const t = randomStart()
-  await goTo(t)
-  chart.clearCrosshairPosition()
-  if (!picking) return
-  placePick(Math.floor(store.indexOfTime(t)))
-  pickStartBtn.focus() // Enter now starts, arrows still nudge
+/** Random: start the replay at once, at the end of a random candle of this timeframe */
+function startRandom() {
+  startAt(randomStart())
 }
 
 function confirmPick() {
@@ -1950,7 +2005,8 @@ function buildReplayControls() {
 
   pickBar.addEventListener('click', (e) => {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-p]')?.dataset.p
-    if (act === 'random') void pickRandom()
+    if (act === 'date') void runStart('date')
+    if (act === 'random') void runStart('random')
     if (act === 'start') confirmPick()
     if (act === 'cancel') setPicking(false)
   })
@@ -2047,6 +2103,22 @@ function buildReplayControls() {
       })
     }
     if (act === 'exit') void leaveReplay()
+    if (act === 'pick') void runStart(startMode)
+    if (act === 'pickmenu') {
+      const r = (e.target as HTMLElement).closest('[data-r]')!.getBoundingClientRect()
+      openMenu(
+        r.left,
+        r.top - 4,
+        [
+          { label: 'Select starting point', disabled: true, act: () => {} },
+          { label: 'Bar', hint: 'click the chart', act: () => void runStart('bar') },
+          { label: 'Date…', act: () => void runStart('date') },
+          { label: 'First available date', act: () => void runStart('first') },
+          { label: 'Random bar', act: () => void runStart('random') },
+        ],
+        true,
+      )
+    }
     if (act === 'more') {
       const r = (e.target as HTMLElement).closest('[data-r]')!.getBoundingClientRect()
       openMenu(r.right, r.bottom + 4, [

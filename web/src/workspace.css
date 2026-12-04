@@ -131,7 +131,7 @@ body.duel .workspace { grid-template: 'strip strip' 60px 'cp side' minmax(0, 1fr
 body.replay .nav-acts,
 body.replay #bt-btn,
 body.replay #mq5-btn { display: none; }
-.rp { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.rp { display: flex; align-items: center; gap: 10px; }
 .rp .clock { color: var(--t1); font-weight: 600; }
 .rp .play { display: grid; place-items: center; width: 36px; height: 26px; border-radius: var(--r1); background: linear-gradient(90deg, #4a2bd0, #7a52fb 50%, #4a2bd0); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22); }
 .rp .play:hover { filter: brightness(1.12); background: linear-gradient(90deg, #4a2bd0, #7a52fb 50%, #4a2bd0); }
@@ -139,6 +139,28 @@ body.replay #mq5-btn { display: none; }
 .rp .it { padding: 0 6px; }
 .rp select { height: 28px; cursor: pointer; }
 .rp select:hover { color: var(--t1); }
+/* replay controls: a strip under the chart, as in TradingView */
+body.replay .cp { grid-template-rows: 40px minmax(0, 1fr) 44px; }
+.rp { position: relative; grid-column: 1 / -1; grid-row: 3; justify-content: center; min-width: 0; padding: 0 8px; border-top: 1px solid var(--line); color: var(--t2); white-space: nowrap; }
+.rp[hidden] { display: none; }
+.rp .rp-split { display: flex; align-items: center; margin-right: 6px; padding-right: 10px; border-right: 1px solid var(--line); }
+.rp .rp-pick { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px; border-radius: var(--r1); color: var(--t1); }
+.rp .rp-chev { display: grid; place-items: center; width: 24px; height: 30px; border-radius: var(--r1); }
+.rp .rp-pick:hover,
+.rp .rp-chev:hover,
+.rp .it:hover { background: var(--s2); color: var(--t1); }
+.rp .it { display: flex; align-items: center; height: 30px; border-radius: var(--r1); }
+.rp .it.ico { justify-content: center; width: 30px; }
+.rp .rp-end { position: absolute; right: 8px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+.rp .rp-close:hover { color: #fff; background: #3a1f26; }
+@media (max-width: 1199px) {
+  .rp .rp-end { position: static; margin-left: 6px; }
+}
+/* choosing the start sits at the bottom, where the controls will be (phones keep it on top) */
+@media (min-width: 641px) and (min-height: 501px), (min-width: 961px) {
+  .pick-bar { top: auto; bottom: 40px; }
+  .chart-wrap.picking .nav-float { display: none; }
+}
 
 .tools { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 0; padding: 6px 0; overflow: hidden auto; scrollbar-width: none; border-right: 1px solid var(--line); background: none; color: var(--t2); }
 .tools::-webkit-scrollbar { display: none; }
@@ -430,7 +452,10 @@ body.duel #mq5-btn { display: none; }
   body.replay.side-shut .workspace { gap: 0; grid-template: 'strip' 48px 'cp' minmax(0, 1fr) 'sheet' 64px / minmax(0, 1fr); }
   body.replay .cp { grid-template-rows: 44px minmax(0, 1fr) 48px; }
   body.replay .chart-wrap { grid-row: 2; grid-column: -2; }
-  .rp { position: absolute; z-index: 2; left: 0; right: 0; bottom: 64px; justify-content: space-between; height: 48px; padding: 0 10px; border-top: 1px solid var(--line); background: #121218; }
+  .rp { justify-content: space-between; height: 48px; gap: 4px; padding: 0 6px; }
+  .rp .rp-end { position: static; }
+  .rp .rp-pick span,
+  .rp .clock { display: none; }
   .rp .play { width: 48px; height: 44px; }
   .rp .it { height: 44px; padding: 0 10px; }
   .rp .it.ico { width: 44px; }
@@ -538,8 +563,8 @@ body.duel #mq5-btn { display: none; }
   .workspace { grid-template-rows: 44px minmax(0, 1fr) 24px; }
   body.replay .workspace,
   body.replay.side-shut .workspace { grid-template-rows: 44px minmax(0, 1fr) 54px; }
-  body.replay .cp { grid-template-rows: 44px minmax(0, 1fr); }
-  .rp { position: static; height: 44px; margin-left: auto; padding: 0; border: 0; background: none; }
+  body.replay .cp { grid-template-rows: 44px minmax(0, 1fr) 44px; }
+  .rp { height: 44px; }
   .tb #tb-more { margin-left: 0; }
   body:not(.replay) .tb #tb-more { margin-left: auto; }
   .msheet { padding: 4px 10px; }
@@ -600,3 +625,4 @@ body.mq5.mq5-min .workspace { grid-template: 'strip' 50px 'cp' minmax(0, 1fr) 's
 .dwait-inline { display: flex; align-items: center; gap: 10px; margin: 4px 0 0; color: var(--t2); font-size: 13px; }
 @keyframes dwait-pulse { 0% { box-shadow: 0 0 0 0 rgba(139, 108, 255, .6); } 100% { box-shadow: 0 0 0 12px rgba(139, 108, 255, 0); } }
 @media (prefers-reduced-motion: reduce) { .dwait-dot { animation: none; } }
+

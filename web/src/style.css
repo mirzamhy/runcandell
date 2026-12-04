@@ -723,6 +723,68 @@ button.primary:hover {
   gap: 6px;
   flex: none;
 }
+.pick-modes {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--s0);
+}
+.pick-modes button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--t2);
+  cursor: pointer;
+}
+.pick-modes button:hover {
+  color: var(--t1);
+}
+.pick-modes button[aria-pressed='true'] {
+  background: var(--s3);
+  color: var(--t1);
+  font-weight: 600;
+}
+.pick-date[hidden],
+.pick-msg[hidden] {
+  display: none;
+}
+.pick-date {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.pick-date:focus-within {
+  border-color: var(--violet);
+}
+.pick-date input {
+  height: 100%;
+  padding: 0 8px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--t1);
+  color-scheme: dark;
+  font: inherit;
+}
+.pick-date button {
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0 5px 5px 0;
+  background: none;
+  color: var(--t1);
+  cursor: pointer;
+}
+.pick-date button:hover {
+  background: var(--s2);
+}
 @media (max-width: 640px) {
   .pick-bar {
     flex-wrap: wrap;

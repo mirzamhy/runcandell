@@ -29,7 +29,8 @@ function ensure(): HTMLElement {
   return el
 }
 
-export function openMenu(x: number, y: number, items: MenuItem[]) {
+/** `above`: the menu ends at y (for buttons near the bottom of the screen) */
+export function openMenu(x: number, y: number, items: MenuItem[], above = false) {
   const m = ensure()
   m.innerHTML = ''
   for (const it of items) {
@@ -56,6 +57,6 @@ export function openMenu(x: number, y: number, items: MenuItem[]) {
   const w = m.offsetWidth
   const h = m.offsetHeight
   m.style.left = `${Math.min(x, innerWidth - w - 6)}px`
-  m.style.top = `${Math.min(y, innerHeight - h - 6)}px`
+  m.style.top = `${above ? Math.max(6, y - h) : Math.min(y, innerHeight - h - 6)}px`
   m.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
 }
