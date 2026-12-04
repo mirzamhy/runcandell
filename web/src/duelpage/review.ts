@@ -207,7 +207,7 @@ export function mountReview(box: HTMLElement, code: string) {
         if (t.entry === null && t.price !== null) seg(d.cutTime, t.price, last, t.price, color, LineStyle.Dotted, 'Not filled')
       }
       if (t.entry === null || t.entryTime === null) continue
-      marks.push({ time: snap(t.entryTime), position: buy ? 'belowBar' : 'aboveBar', color, shape: buy ? 'arrowUp' : 'arrowDown', text: buy ? 'Buy' : 'Sell' })
+      marks.push({ time: snap(t.entryTime), position: buy ? 'belowBar' : 'aboveBar', color, shape: buy ? 'arrowUp' : 'arrowDown', text: `${t.me ? 'You' : t.nickname}: ${buy ? 'Buy' : 'Sell'}${t.type === 'market' ? '' : ` ${t.type}`}` })
       if (t.exit === null || t.exitTime === null) continue
       seg(t.entryTime, t.entry, t.exitTime, t.exit, color, LineStyle.Solid)
       marks.push({ time: snap(t.exitTime), position: buy ? 'aboveBar' : 'belowBar', color, shape: 'circle', text: fmtR(t.r) })

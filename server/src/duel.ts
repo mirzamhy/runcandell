@@ -35,6 +35,8 @@ import { instrument } from '../../web/src/instruments.ts'
 
 /** seconds of network slack on top of the analysis timer */
 export const GRACE = 5
+/** once your opponent has locked in, you have at most this many seconds left */
+export const OPPONENT_CUT = 30
 const DAY = 86400
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 /** timeframes a finished round can be reviewed in, and how many candles before the cut each shows */
@@ -53,12 +55,16 @@ interface DuelRow {
   status: 'open' | 'done'
   created_by: number
   created_at: number
+  /** 1 = rounds start together and run together (duels against an opponent made after that rule) */
+  sync: number
 }
 interface RoundRow {
   round_no: number
   cut_time: number
   k: number
   symbol: string
+  /** sync duels: when both players were ready, the analysis timer starts here for both */
+  started_at: number | null
 }
 interface DecisionRow {
   round_no: number
@@ -107,7 +113,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
       .all(duelId) as { user_id: number; nickname: string; finished_at: number | null; total_r: number | null }[]
   const isMember = (duelId: number, userId: number) => !!db.prepare('SELECT 1 FROM duel_players WHERE duel_id = ? AND user_id = ?').get(duelId, userId)
   const roundOf = (duelId: number, n: number) => {
-    const r = db.prepare('SELECT round_no, cut_time, k, symbol FROM duel_rounds WHERE duel_id = ? AND round_no = ?').get(duelId, n) as RoundRow | undefined
+    const r = db.prepare('SELECT round_no, cut_time, k, symbol, started_at FROM duel_rounds WHERE duel_id = ? AND round_no = ?').get(duelId, n) as RoundRow | undefined
     if (!r) throw new HttpError(404, 'Round not found.')
     return r
   }
@@ -141,10 +147,43 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
 
   const SKIP: Outcome = { side: 'skip', r: 0, reason: 'skip', entry: null, exit: null, exitTime: null, sl: null, tp: null }
 
-  /** Rounds whose analysis time ran out without a decision become skips. */
-  const sweep = (d: DuelRow, userId: number) => {
-    for (const x of decisions(d.id, userId))
-      if (x.side === null && now() > x.sent_at + d.analysis_sec + GRACE) store(d, userId, x.round_no, SKIP, true)
+  const isSync = (d: DuelRow) => d.mode === 'async' && !!d.sync
+  const decisionOf = (d: DuelRow, n: number, userId: number) =>
+    db.prepare('SELECT * FROM duel_decisions WHERE duel_id = ? AND round_no = ? AND user_id = ?').get(d.id, n, userId) as DecisionRow | undefined
+  const opponentOf = (d: DuelRow, userId: number) => players(d.id).find((p) => p.user_id !== userId) ?? null
+
+  /**
+   * When a player's analysis time for a round ends (unix s), or null while a sync round waits for both players.
+   * Sync: one clock for both from started_at, and once the opponent locked in an order or a skip,
+   * at most OPPONENT_CUT seconds more.
+   */
+  const deadline = (d: DuelRow, x: DecisionRow): number | null => {
+    if (!isSync(d)) return x.sent_at + d.analysis_sec
+    const r = roundOf(d.id, x.round_no)
+    if (r.started_at === null) return null
+    let end = r.started_at + d.analysis_sec
+    const opp = db
+      .prepare('SELECT submitted_at, reason FROM duel_decisions WHERE duel_id = ? AND round_no = ? AND user_id <> ? AND side IS NOT NULL')
+      .get(d.id, x.round_no, x.user_id) as { submitted_at: number | null; reason: string | null } | undefined
+    if (opp && opp.submitted_at !== null && opp.reason !== 'timeout') end = Math.min(end, Math.max(r.started_at, opp.submitted_at) + OPPONENT_CUT)
+    return end
+  }
+
+  /** Rounds whose analysis time ran out without a decision become skips (every player's: a sync round waits on both). */
+  const sweep = (d: DuelRow) => {
+    for (const x of decisions(d.id)) {
+      if (x.side !== null) continue
+      const end = deadline(d, x)
+      if (end !== null && now() > end + GRACE) store(d, x.user_id, x.round_no, SKIP, true)
+    }
+  }
+
+  /** Sync duels: a round's result is shown only once every player decided it. */
+  const settledRound = (d: DuelRow, n: number) => {
+    if (!isSync(d)) return true
+    const ps = players(d.id)
+    const done = db.prepare('SELECT COUNT(*) AS n FROM duel_decisions WHERE duel_id = ? AND round_no = ? AND side IS NOT NULL').get(d.id, n) as { n: number }
+    return ps.length >= 2 && done.n >= ps.length
   }
 
   // ---------- market helpers ----------
@@ -232,8 +271,8 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     db.exec('BEGIN')
     try {
       const r = db
-        .prepare("INSERT INTO duels (code, mode, rounds, analysis_sec, run_minutes, hardcore, pair, status, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)")
-        .run(code, mode, rounds, analysisSec, runMinutes, hardcore ? 1 : 0, pair, user.id, now())
+        .prepare("INSERT INTO duels (code, mode, rounds, analysis_sec, run_minutes, hardcore, pair, status, created_by, created_at, sync) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)")
+        .run(code, mode, rounds, analysisSec, runMinutes, hardcore ? 1 : 0, pair, user.id, now(), mode === 'async' ? 1 : 0)
       const id = Number(r.lastInsertRowid)
       chosen.forEach((x, i) => db.prepare('INSERT INTO duel_rounds (duel_id, round_no, cut_time, k, symbol) VALUES (?, ?, ?, ?, ?)').run(id, i + 1, x.cut, x.k, x.symbol))
       db.prepare('INSERT INTO duel_players (duel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, user.id, now())
@@ -252,7 +291,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
       .all(user.id) as unknown as DuelRow[]
     return c.json({
       items: rows.map((d) => {
-        sweep(d, user.id)
+        sweep(d)
         const ps = players(d.id)
         const fresh = db.prepare('SELECT status FROM duels WHERE id = ?').get(d.id) as { status: string }
         return {
@@ -266,12 +305,13 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
           nextRound: currentRound(d, user.id),
           // your own result per round played so far
           results: decisions(d.id, user.id)
-            .filter((x) => x.side !== null)
+            .filter((x) => x.side !== null && settledRound(d, x.round_no))
             .map((x) => x.r ?? 0),
+          sync: isSync(d),
           players: ps.map((p) => ({
             nickname: p.nickname,
             finished: p.finished_at !== null,
-            totalR: fresh.status === 'done' || p.user_id === user.id ? p.total_r : null,
+            totalR: fresh.status === 'done' || (p.user_id === user.id && !isSync(d)) ? p.total_r : null,
           })),
         }
       }),
@@ -281,19 +321,19 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
   app.get('/api/duels/:code', (c) => {
     const user = c.get('user')
     const d = duelByCode(c.req.param('code'))
-    const params = { code: d.code, mode: d.mode, rounds: d.rounds, analysisSec: d.analysis_sec, runMinutes: d.run_minutes, hardcore: !!d.hardcore, pair: d.pair }
+    const params = { code: d.code, mode: d.mode, rounds: d.rounds, analysisSec: d.analysis_sec, runMinutes: d.run_minutes, hardcore: !!d.hardcore, pair: d.pair, sync: isSync(d) }
     const member = isMember(d.id, user.id)
     const ps = players(d.id)
     if (!member) {
       const joinable = d.mode === 'async' && ps.length < 2
       return c.json({ ...params, member: false, joinable, players: ps.map((p) => ({ nickname: p.nickname })) })
     }
-    sweep(d, user.id)
+    sweep(d)
     const status = (db.prepare('SELECT status FROM duels WHERE id = ?').get(d.id) as { status: string }).status
     const done = status === 'done'
     const rounds = (db.prepare('SELECT round_no, cut_time, k, symbol FROM duel_rounds WHERE duel_id = ? ORDER BY round_no').all(d.id) as unknown as RoundRow[]).map((r) => {
       const all = decisions(d.id).filter((x) => x.round_no === r.round_no && x.side !== null)
-      const visible = done ? all : all.filter((x) => x.user_id === user.id)
+      const visible = done ? all : all.filter((x) => x.user_id === user.id && settledRound(d, r.round_no))
       return {
         round: r.round_no,
         // the real date and scale are revealed only after the duel is over
@@ -315,7 +355,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
       member: true,
       status,
       nextRound: currentRound(d, user.id),
-      players: players(d.id).map((p) => ({ nickname: p.nickname, finished: p.finished_at !== null, totalR: done || p.user_id === user.id ? p.total_r : null })),
+      players: players(d.id).map((p) => ({ nickname: p.nickname, finished: p.finished_at !== null, totalR: done || (p.user_id === user.id && !isSync(d)) ? p.total_r : null })),
       rounds,
     })
   })
@@ -340,15 +380,24 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     const d = duelByCode(c.req.param('code'))
     if (!isMember(d.id, user.id)) throw new HttpError(403, 'You are not a player in this duel.')
     const n = roundParam(c)
-    sweep(d, user.id)
+    sweep(d)
     const next = currentRound(d, user.id)
     if (next !== n) throw new HttpError(409, next === null ? 'The duel is finished.' : `Round ${next} is next.`)
-    const r = roundOf(d.id, n)
+    let r = roundOf(d.id, n)
     const m = needMarket(r.symbol)
-    let row = db.prepare('SELECT * FROM duel_decisions WHERE duel_id = ? AND round_no = ? AND user_id = ?').get(d.id, n, user.id) as DecisionRow | undefined
+    let row = decisionOf(d, n, user.id)
     if (!row) {
+      // sync duels: this row says you are ready; the clock starts once your opponent is too
       db.prepare('INSERT INTO duel_decisions (duel_id, round_no, user_id, sent_at) VALUES (?, ?, ?, ?)').run(d.id, n, user.id, now())
-      row = db.prepare('SELECT * FROM duel_decisions WHERE duel_id = ? AND round_no = ? AND user_id = ?').get(d.id, n, user.id) as unknown as DecisionRow
+      row = decisionOf(d, n, user.id)!
+    }
+    const opp = opponentOf(d, user.id)
+    if (isSync(d)) {
+      if (r.started_at === null && opp && decisionOf(d, n, opp.user_id)) {
+        db.prepare('UPDATE duel_rounds SET started_at = ? WHERE duel_id = ? AND round_no = ? AND started_at IS NULL').run(now(), d.id, n)
+        r = roundOf(d.id, n)
+      }
+      if (r.started_at === null) return c.json({ waiting: opp ? 'ready' : 'join', round: n, rounds: d.rounds, opponent: opp?.nickname ?? null })
     }
     const { m1, cut, norm } = await cutContext(m, r)
     const bars: Partial<Record<TF, Bar[]>> = {}
@@ -363,10 +412,35 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
       analysisSec: d.analysis_sec,
       runMinutes: d.run_minutes,
       hardcore: !!d.hardcore,
-      remaining: Math.max(0, row.sent_at + d.analysis_sec - now()),
+      remaining: Math.max(0, deadline(d, row)! - now()),
+      sync: isSync(d),
+      opponent: opp?.nickname ?? null,
+      opponentDecided: !!(opp && decisionOf(d, n, opp.user_id)?.side),
       minStop: Math.round(minStop(m1.slice(0, floorIdx(m1, r.cut_time) + 1)) * norm.k * 1000) / 1000,
       cut: normBar(norm, cut),
       bars,
+    })
+  })
+
+  /** Sync duels, polled while a round is on: has it started, how long you have, has your opponent locked in. */
+  app.get('/api/duels/:code/rounds/:n/clock', (c) => {
+    const user = c.get('user')
+    const d = duelByCode(c.req.param('code'))
+    if (!isMember(d.id, user.id)) throw new HttpError(403, 'You are not a player in this duel.')
+    const n = roundParam(c)
+    sweep(d)
+    const row = decisionOf(d, n, user.id)
+    const opp = opponentOf(d, user.id)
+    const end = row ? deadline(d, row) : null
+    const oppRow = opp ? decisionOf(d, n, opp.user_id) : undefined
+    return c.json({
+      started: end !== null,
+      remaining: end === null ? null : Math.max(0, end - now()),
+      decided: !!row?.side,
+      opponent: opp?.nickname ?? null,
+      opponentReady: !!oppRow,
+      opponentDecided: !!oppRow?.side,
+      settled: settledRound(d, n),
     })
   })
 
@@ -375,8 +449,10 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     const d = duelByCode(c.req.param('code'))
     if (!isMember(d.id, user.id)) throw new HttpError(403, 'You are not a player in this duel.')
     const n = roundParam(c)
-    const row = db.prepare('SELECT * FROM duel_decisions WHERE duel_id = ? AND round_no = ? AND user_id = ?').get(d.id, n, user.id) as DecisionRow | undefined
+    const row = decisionOf(d, n, user.id)
     if (!row) throw new HttpError(409, 'The round has not started.')
+    const until = deadline(d, row)
+    if (until === null) throw new HttpError(409, 'The round has not started: your opponent is not ready yet.')
     const r = roundOf(d.id, n)
     const m = needMarket(r.symbol)
     const { m1, cut, norm } = await cutContext(m, r)
@@ -388,7 +464,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     else {
       const b = await json(c)
       const side = pick(b.side, ['buy', 'sell', 'skip'] as const, 'Decision')
-      const late = now() > row.sent_at + d.analysis_sec + GRACE
+      const late = now() > until + GRACE
       if (late) {
         outcome = SKIP
         timeout = true
@@ -406,6 +482,17 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
       store(d, user.id, n, outcome, timeout, path)
       const note = typeof b.note === 'string' ? b.note.trim().slice(0, 140) : ''
       if (note) db.prepare('UPDATE duel_decisions SET note = ? WHERE duel_id = ? AND round_no = ? AND user_id = ?').run(note, d.id, n, user.id)
+    }
+
+    // sync: the result runs for both at once, when the opponent has decided too (or ran out of time)
+    if (isSync(d)) {
+      sweep(d)
+      if (!settledRound(d, n)) {
+        const opp = opponentOf(d, user.id)
+        const oppRow = opp ? decisionOf(d, n, opp.user_id) : undefined
+        const oppEnd = oppRow ? deadline(d, oppRow) : null
+        return c.json({ waiting: true, opponent: opp?.nickname ?? null, opponentLeft: oppEnd === null ? null : Math.max(0, oppEnd - now()) })
+      }
     }
 
     // only now: the candles after the cut, plus where each timeframe starts a new candle
@@ -439,7 +526,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     const user = c.get('user')
     const d = duelByCode(c.req.param('code'))
     if (!isMember(d.id, user.id)) throw new HttpError(403, 'You are not a player in this duel.')
-    sweep(d, user.id)
+    sweep(d)
     const status = (db.prepare('SELECT status FROM duels WHERE id = ?').get(d.id) as { status: string }).status
     if (status !== 'done') throw new HttpError(409, 'The review opens once every player has finished the duel.')
     const n = roundParam(c)
@@ -515,7 +602,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     const user = c.get('user')
     // settle stale rounds first so a duel that just timed out counts
     for (const d of db.prepare("SELECT d.* FROM duels d JOIN duel_players p ON p.duel_id = d.id WHERE p.user_id = ? AND d.status = 'open'").all(user.id) as unknown as DuelRow[])
-      sweep(d, user.id)
+      sweep(d)
     const rows = db
       .prepare(
         `SELECT d.code, x.round_no, r.symbol, r.cut_time, x.side, x.order_type, x.order_price, x.entry, x.exit, x.exit_time, x.sl, x.tp, x.r, x.reason
@@ -612,17 +699,19 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
   })
 
   /**
-   * Dashboard numbers. The weekly board counts only duels that are over (both players done),
+   * Dashboard numbers. The board (last 7, 30 or 90 days) counts only duels against an opponent that are over (both players done),
    * so an opponent's hidden result never leaks through a total.
    */
   app.get('/api/stats', (c) => {
     const user = c.get('user')
-    const since = now() - 7 * DAY
+    const period = c.req.query('period') === undefined ? '7d' : pick(c.req.query('period'), ['7d', '30d', '90d'] as const, 'Period')
+    const since = now() - Number(period.slice(0, -1)) * DAY
+    // solo duels have no opponent: they never count on the board
     const board = db
       .prepare(
         `SELECT u.id, u.nickname, COUNT(*) AS duels, ROUND(SUM(p.total_r), 2) AS total_r
          FROM duel_players p JOIN duels d ON d.id = p.duel_id JOIN users u ON u.id = p.user_id
-         WHERE d.status = 'done' AND p.finished_at >= ?
+         WHERE d.status = 'done' AND d.mode <> 'solo' AND p.finished_at >= ?
          GROUP BY u.id ORDER BY total_r DESC, duels DESC, u.nickname LIMIT 100`,
       )
       .all(since) as { id: number; nickname: string; duels: number; total_r: number }[]
@@ -646,6 +735,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
         rank: rank >= 0 ? rank + 1 : null,
         weekR: rank >= 0 ? board[rank].total_r : null,
       },
+      period,
       board: board.slice(0, 10).map((x, i) => ({ rank: i + 1, nickname: x.nickname, duels: x.duels, totalR: x.total_r, me: x.id === user.id })),
       practice: practice.map((x) => x.t),
     })

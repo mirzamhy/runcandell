@@ -211,7 +211,7 @@ async function renderDuel(code: string) {
 
   const invite =
     !solo && !done && !b
-      ? `<section class="panel inv"><div><h2>Invite your opponent</h2><p class="mut">Code <code>${d.code}</code>. They can play at any time.</p></div>
+      ? `<section class="panel inv"><div><h2>Invite your opponent</h2><p class="mut">Code <code>${d.code}</code>. ${d.sync ? 'Each round starts once you are both in it, and plays for both of you at the same time.' : 'They can play at any time.'}</p></div>
         <span class="inp"><input readonly value="${esc(location.origin + duelUrl(d.code))}" aria-label="Duel link" /></span><button type="button" class="btn pri" data-a="link">Copy link</button></section>`
       : ''
   app.innerHTML = `${back}${stage(d, left, right, word, sub, actions)}${invite}

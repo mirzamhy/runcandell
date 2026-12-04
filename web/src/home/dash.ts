@@ -1,5 +1,5 @@
 /** Dashboard: R candles, start a duel, continue, sessions, leaderboard, recent duels, practice days. */
-import { duelApi, insightsApi, rHistoryApi, statsApi, type DuelListItem, type RHistory, type Stats, type User } from '../api'
+import { duelApi, insightsApi, rHistoryApi, statsApi, type DuelListItem, type RHistory, type Stats, type User, type Period } from '../api'
 import { buildInsights, type InsightTrade } from '../engine/insights'
 import { groupPath, pickGroup } from '../engine/rpath'
 import { savedSymbol, setCurrent } from '../current'
@@ -14,13 +14,13 @@ const layout = () => `
   <div class="top"><div><h1 id="hh">Home</h1><p id="hs">Your duels, trades and practice.</p></div>${joinHtml()}</div>
   <div class="g">
     <section class="card panel c8" id="rcard" aria-label="Total R">
-      <div class="rh"><div class="big"><span>Total R, followed hour by hour through every trade</span><b id="rtot">–</b></div><div><span>Duels finished</span><b id="rdu">–</b></div><div><span>Winning rounds</span><b id="rwr">–</b></div><div><span>Rank this week</span><b id="rrk">–</b></div></div>
+      <div class="rh"><div class="big"><span>Total R, followed hour by hour through every trade</span><b id="rtot">–</b></div><div><span>Duels finished</span><b id="rdu">–</b></div><div><span>Winning rounds</span><b id="rwr">–</b></div><div><span id="rrl">Rank, 7 days</span><b id="rrk">–</b></div></div>
       <div class="rc"><canvas id="rcv" tabindex="0" role="img" aria-label="Total R as candles, built from the open result of every trade. Use the left and right arrows to read each round."></canvas><div class="tip" id="tip" role="status" hidden></div><div class="empty" id="rem" hidden></div></div>
     </section>
     ${createCard(false)}
     <section class="card panel c4 cont"><h2>${icon(ICON.resume)}Continue</h2><div id="cont"></div></section>
     <section class="card panel c4"><h2>${icon(ICON.target)}Where you win and lose <small>Average R per trade</small></h2><div id="sesb"></div></section>
-    <section class="card panel c4"><h2>${icon(ICON.cup)}Leaderboard <small>Total R, last 7 days</small></h2><div id="lb"></div></section>
+    <section class="card panel c4"><h2>${icon(ICON.cup)}Leaderboard <span class="lbp" role="group" aria-label="Leaderboard period">${PERIODS.map(([v, t, l]) => `<button type="button" data-lbp="${v}" aria-label="${l}">${t}</button>`).join('')}</span></h2><div id="lb"></div></section>
     <section class="card panel c8 flat"><h2>${icon(ICON.duel)}Recent duels <a class="lnk" href="/duel.html#history">All duels</a></h2><div id="rec"></div></section>
     <section class="card panel c4"><h2>${icon(ICON.cal)}Practice <small>Last 12 weeks</small></h2><div id="heat"></div></section>
   </div>`
@@ -217,14 +217,29 @@ function renderSessions(t: InsightTrade[]) {
     : '<p class="mut">Filled trades from finished duels show up here by trading session.</p>'
 }
 
+/** leaderboard periods: value, tab text, long name */
+const PERIODS: [Period, string, string][] = [
+  ['7d', '7D', 'last 7 days'],
+  ['30d', '1M', 'last month'],
+  ['90d', '3M', 'last 3 months'],
+]
+const PERIOD_KEY = 'rc.lbPeriod'
+const savedPeriod = (): Period => {
+  const v = localStorage.getItem(PERIOD_KEY)
+  return PERIODS.some(([p]) => p === v) ? (v as Period) : '7d'
+}
+
 function renderBoard(s: Stats, me: string) {
+  const per = PERIODS.find(([p]) => p === s.period) ?? PERIODS[0]
+  for (const b of document.querySelectorAll<HTMLElement>('[data-lbp]')) b.setAttribute('aria-pressed', String(b.dataset.lbp === per[0]))
+  el('rrl').textContent = `Rank, ${per[2].replace('last ', '')}`
   el('rrk').textContent = s.me.rank ? `#${s.me.rank}` : '–'
   const row = (rank: number, name: string, r: number, mine: boolean) => `<tr class="${mine ? 'me' : ''}"><td>${rank}</td><td>${esc(name)}</td><td class="num">${fmtR(r)}</td></tr>`
   const top = s.board.slice(0, 5)
   const self = s.me.rank && s.me.rank > 5 && s.me.weekR !== null ? row(s.me.rank, me, s.me.weekR, true) : ''
   el('lb').innerHTML = top.length
     ? `<table class="lb"><tbody>${top.map((x) => row(x.rank, x.nickname, x.totalR, x.me)).join('')}${self}</tbody></table>`
-    : '<p class="mut">No finished duels this week. The next one takes first place.</p>'
+    : `<p class="mut">No finished duels against an opponent in the ${per[2]}. The next one takes first place.</p>`
 }
 
 /** 12 weeks of weekdays, oldest first, columns are weeks */
@@ -299,7 +314,7 @@ export function renderDash(root: HTMLElement, user: User) {
   )
   void load(() => insightsApi.duels().then((r) => r.trades), renderSessions, [['sesb', 'your trades']])
   void load(
-    () => statsApi.get(),
+    () => statsApi.get(savedPeriod()),
     (s) => {
       renderBoard(s, user.nickname)
       renderPractice(s.practice)
@@ -309,4 +324,11 @@ export function renderDash(root: HTMLElement, user: User) {
       ['heat', 'your practice days'],
     ],
   )
+  for (const b of root.querySelectorAll<HTMLButtonElement>('[data-lbp]'))
+    b.onclick = () => {
+      const period = b.dataset.lbp as Period
+      localStorage.setItem(PERIOD_KEY, period)
+      el('lb').innerHTML = '<p class="mut">Loading.</p>'
+      void load(() => statsApi.get(period), (s) => renderBoard(s, user.nickname), [['lb', 'the leaderboard']])
+    }
 }

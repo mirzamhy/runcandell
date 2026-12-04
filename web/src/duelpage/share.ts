@@ -1,5 +1,5 @@
 /** Share dialog: a 1200 x 630 result card drawn in the browser. Nothing is uploaded. */
-import type { DuelReview } from '../api'
+import { shareApi, type DuelReview } from '../api'
 import { EYES_D, MASK_D } from '../home/mask'
 import { DN, UP, fmtR, num, plural, toast } from '../shared/page'
 
@@ -298,6 +298,21 @@ export function openShare(d: ShareData) {
       return false
     }
   }
+  /** the card as a link (its banner on X, WhatsApp, Telegram), made once per look of the card */
+  let shared: { key: string; url: Promise<string> } | null = null
+  const link = () => {
+    const key = `${back}|${on('opp')}|${on('rounds')}|${photo ? photo.src : ''}`
+    if (shared?.key !== key) {
+      const url = new Promise<Blob>((done, fail) => card.toBlob((b) => (b ? done(b) : fail(new Error('no image'))), 'image/jpeg', 0.9))
+        .then((b) => shareApi.upload(b, words()))
+        .then((r) => `${location.origin}${r.path}`)
+        // not signed in or offline: the home page link still brings people to play
+        .catch(() => location.origin)
+      shared = { key, url }
+    }
+    return shared.url
+  }
+  const post = (url: string) => `${words()}\nPlay and duel: ${url}`
   const words = () => {
     const a = sum(d.you)
     if (!d.opp) return `Finished a solo duelcandle duel: ${fmtR(a)}.`
@@ -325,6 +340,10 @@ export function openShare(d: ShareData) {
     }
     i.src = url
   })
+  // phones: start the upload on touch, so the share sheet still opens inside the tap
+  dlg.addEventListener('pointerdown', (e) => {
+    if ((e.target as HTMLElement).closest('[data-s="x"]')) void link()
+  })
   dlg.addEventListener('click', async (e) => {
     const t = e.target as HTMLElement
     const k = t.closest<HTMLElement>('[data-bg]')?.dataset.bg
@@ -346,15 +365,21 @@ export function openShare(d: ShareData) {
     if (s !== 'x') return
     if (phone) {
       try {
-        await navigator.share({ files: [new File([await blob()], 'duelcandle-result.png', { type: 'image/png' })], text: words() })
+        await navigator.share({ files: [new File([await blob()], 'duelcandle-result.png', { type: 'image/png' })], text: post(await link()) })
       } catch (err) {
         if ((err as Error).name !== 'AbortError') toast('Sharing is blocked in this browser. Save the image instead.')
       }
       return
     }
-    const ok = await copy()
-    open(`https://x.com/intent/post?text=${encodeURIComponent(words())}`, '_blank', 'noopener')
-    toast(ok ? 'Image copied. Paste it into your post.' : 'X cannot take the image from here. Save it and attach it.')
+    // open the tab now, inside the click, or the popup blocker stops it after the upload
+    const tab = open('about:blank', '_blank')
+    const url = await link()
+    const intent = `https://x.com/intent/post?text=${encodeURIComponent(post(url))}`
+    if (tab) {
+      tab.opener = null
+      tab.location.href = intent
+    } else open(intent, '_blank', 'noopener')
+    toast(url === location.origin ? 'Sign in to share your card as the link banner.' : 'Your card shows as the banner of the link.')
   })
   dlg.addEventListener('close', () => {
     run++

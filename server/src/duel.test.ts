@@ -44,11 +44,13 @@ function setup() {
     return async (method: string, path: string, body?: unknown) => {
       const h: Record<string, string> = { 'x-rc': '1' }
       if (cookie) h.cookie = cookie
-      if (body !== undefined) h['content-type'] = 'application/json'
-      const res = await app.request(path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) })
+      const raw = body instanceof Uint8Array
+      if (body !== undefined) h['content-type'] = raw ? 'image/jpeg' : 'application/json'
+      const res = await app.request(path, { method, headers: h, body: body === undefined ? undefined : raw ? new Blob([body as Uint8Array<ArrayBuffer>]) : JSON.stringify(body) })
       const set = res.headers.get('set-cookie')
       if (set) cookie = set.split(';')[0]
-      return { status: res.status, body: await res.json() }
+      const type = res.headers.get('content-type') ?? ''
+      return { status: res.status, body: type.includes('json') ? await res.json() : type.startsWith('text') ? await res.text() : new Uint8Array(await res.arrayBuffer()), headers: res.headers }
     }
   }
   return { client, tick: (s: number) => (clock += s) }
@@ -131,10 +133,14 @@ test('async duel: join rules and hidden opponent results', async () => {
   assert.equal((await b('POST', `/api/duels/${code}/join`)).status, 200)
   assert.equal((await c('POST', `/api/duels/${code}/join`)).status, 409, 'two players max')
 
-  const sa = (await a('POST', `/api/duels/${code}/rounds/1/start`)).body
-  await a('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'sell', sl: sa.cut.close + sa.minStop * 3 })
+  // alice is ready first: the round waits for bob
+  assert.deepEqual((await a('POST', `/api/duels/${code}/rounds/1/start`)).body, { waiting: 'ready', round: 1, rounds: 1, opponent: 'bob' })
   const sb = (await b('POST', `/api/duels/${code}/rounds/1/start`)).body
+  const sa = (await a('POST', `/api/duels/${code}/rounds/1/start`)).body
   assert.deepEqual(sb.cut, sa.cut, 'same round for both players')
+  assert.equal(sa.remaining, 60, 'one clock for both')
+  const wait = (await a('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'sell', sl: sa.cut.close + sa.minStop * 3 })).body
+  assert.deepEqual(wait, { waiting: true, opponent: 'bob', opponentLeft: 30 }, 'no result until bob decides; bob has 30 s left')
   // bob has not decided: alice's result stays hidden from him
   const mid = (await b('GET', `/api/duels/${code}`)).body
   assert.equal(mid.status, 'open')
@@ -148,33 +154,103 @@ test('async duel: join rules and hidden opponent results', async () => {
   assert.notEqual(end.players.find((p: { nickname: string }) => p.nickname === 'alice').totalR, null)
 })
 
-test('stats: own record and weekly board of finished duels only', async () => {
-  const { client } = setup()
+test('stats: own record, board of finished duels against an opponent only, 7/30/90 days', async () => {
+  const { client, tick } = setup()
   const a = client()
   const b = client()
   await a('POST', '/api/auth/guest', { nickname: 'alice' })
   await b('POST', '/api/auth/guest', { nickname: 'bob' })
   const empty = (await a('GET', '/api/stats')).body
-  assert.deepEqual([empty.me.duels, empty.me.totalR, empty.me.winRate, empty.me.rank, empty.board.length], [0, 0, null, null, 0])
+  assert.deepEqual([empty.me.duels, empty.me.totalR, empty.me.winRate, empty.me.rank, empty.board.length, empty.period], [0, 0, null, null, 0, '7d'])
+  assert.equal((await a('GET', '/api/stats?period=1y')).status, 400)
 
-  // alice: solo, 1 round, traded
+  // alice: solo, 1 round, traded -> her own record, never the board
   const solo = (await a('POST', '/api/duels', { mode: 'solo', ...PARAMS, rounds: 1 })).body.code
   const s = (await a('POST', `/api/duels/${solo}/rounds/1/start`)).body
   const d = (await a('POST', `/api/duels/${solo}/rounds/1/decide`, { side: 'buy', sl: s.cut.close + s.cut.spread - s.minStop * 2 })).body
-  // async duel with bob, only alice finished: must not show on the board yet
-  const as = (await a('POST', '/api/duels', { mode: 'async', ...PARAMS, rounds: 1 })).body.code
-  await b('POST', `/api/duels/${as}/join`)
-  await b('POST', `/api/duels/${as}/rounds/1/start`)
-  await b('POST', `/api/duels/${as}/rounds/1/decide`, { side: 'skip' })
-
   const st = (await a('GET', '/api/stats')).body
   assert.equal(st.me.duels, 1)
   assert.equal(st.me.trades, 1)
   assert.equal(st.me.totalR, Math.round(d.outcome.r * 100) / 100)
   assert.equal(st.me.winRate, d.outcome.r > 0 ? 1 : 0)
-  assert.deepEqual(st.board.map((x: { nickname: string }) => x.nickname), ['alice'], 'bob unfinished-duel result hidden')
-  assert.equal(st.me.rank, 1)
-  assert.equal((await b('GET', '/api/stats')).body.me.rank, null)
+  assert.deepEqual(st.board, [], 'solo duels are not on the board')
+  assert.equal(st.me.rank, null)
+
+  // a duel with bob, both done -> both on the board
+  const as = (await a('POST', '/api/duels', { mode: 'async', ...PARAMS, rounds: 1 })).body.code
+  await b('POST', `/api/duels/${as}/join`)
+  await a('POST', `/api/duels/${as}/rounds/1/start`)
+  await b('POST', `/api/duels/${as}/rounds/1/start`)
+  await a('POST', `/api/duels/${as}/rounds/1/decide`, { side: 'skip' })
+  await b('POST', `/api/duels/${as}/rounds/1/decide`, { side: 'skip' })
+  assert.deepEqual((await a('GET', '/api/stats')).body.board.map((x: { nickname: string }) => x.nickname).sort(), ['alice', 'bob'])
+
+  // 10 days later: gone from the week, still in the month and 3 months
+  tick(10 * 86400)
+  assert.equal((await a('GET', '/api/stats?period=7d')).body.board.length, 0)
+  const month = (await a('GET', '/api/stats?period=30d')).body
+  assert.equal(month.period, '30d')
+  assert.equal(month.board.length, 2)
+  assert.ok(month.me.rank !== null)
+  assert.equal((await a('GET', '/api/stats?period=90d')).body.board.length, 2)
+  tick(40 * 86400)
+  assert.equal((await a('GET', '/api/stats?period=30d')).body.board.length, 0)
+  assert.equal((await a('GET', '/api/stats?period=90d')).body.board.length, 2)
+})
+
+test('sync duel: round starts when both are ready, 30 s after the first lock-in, result runs for both together', async () => {
+  const { client, tick } = setup()
+  const a = client()
+  const b = client()
+  await a('POST', '/api/auth/guest', { nickname: 'alice' })
+  await b('POST', '/api/auth/guest', { nickname: 'bob' })
+  const { code } = (await a('POST', '/api/duels', { mode: 'async', ...PARAMS, analysisSec: 180, rounds: 3 })).body
+  assert.equal((await a('GET', `/api/duels/${code}`)).body.sync, true)
+  // nobody joined yet
+  assert.deepEqual((await a('POST', `/api/duels/${code}/rounds/1/start`)).body.waiting, 'join')
+  assert.equal((await a('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'skip' })).status, 409, 'cannot decide before the round starts')
+  await b('POST', `/api/duels/${code}/join`)
+  tick(500) // waiting time does not count
+  assert.equal((await a('GET', `/api/duels/${code}/rounds/1/clock`)).body.started, false)
+  const sb = (await b('POST', `/api/duels/${code}/rounds/1/start`)).body
+  assert.equal(sb.remaining, 180)
+  assert.equal(sb.sync, true)
+  assert.equal(sb.opponent, 'alice')
+  tick(20)
+  const sa = (await a('POST', `/api/duels/${code}/rounds/1/start`)).body
+  assert.equal(sa.remaining, 160, 'alice joins the clock already running')
+
+  // alice locks in at 40 s: bob drops from 140 s to 30 s
+  tick(20)
+  const entry = sa.cut.close
+  const wa = (await a('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'buy', sl: entry - sa.minStop * 2, tp: entry + sa.minStop * 4 })).body
+  assert.deepEqual([wa.waiting, wa.opponentLeft], [true, 30])
+  const cb = (await b('GET', `/api/duels/${code}/rounds/1/clock`)).body
+  assert.deepEqual([cb.remaining, cb.opponentDecided, cb.settled], [30, true, false])
+  // alice's own result stays hidden until the round runs for both
+  assert.deepEqual((await a('GET', `/api/duels/${code}`)).body.rounds[0].results, [])
+  assert.deepEqual((await a('GET', '/api/duels')).body.items[0].results, [])
+
+  // bob decides within his 30 s: both get the result
+  tick(25)
+  const rb = (await b('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'skip' })).body
+  assert.equal(rb.outcome.side, 'skip')
+  assert.equal(rb.future.length, 60)
+  const ra = (await a('POST', `/api/duels/${code}/rounds/1/decide`, {})).body
+  assert.equal(ra.outcome.side, 'buy')
+  assert.equal(ra.future.length, 60)
+  assert.equal((await a('GET', '/api/duels')).body.items[0].results.length, 1)
+
+  // round 2: bob locks in, alice never answers -> after 30 s (+ grace) she is a skip and bob's result runs
+  await a('POST', `/api/duels/${code}/rounds/2/start`)
+  await b('POST', `/api/duels/${code}/rounds/2/start`)
+  assert.equal((await b('POST', `/api/duels/${code}/rounds/2/decide`, { side: 'skip' })).body.waiting, true)
+  tick(30 + 6)
+  const late = (await b('POST', `/api/duels/${code}/rounds/2/decide`, {})).body
+  assert.equal(late.outcome.side, 'skip')
+  const end = (await a('GET', `/api/duels/${code}`)).body
+  assert.equal(end.nextRound, 3)
+  assert.equal(end.rounds[1].results.find((x: { nickname: string }) => x.nickname === 'alice').reason, 'timeout')
 })
 
 test('review: real candles and trades, only after the duel is over', async () => {
@@ -185,6 +261,8 @@ test('review: real candles and trades, only after the duel is over', async () =>
   await b('POST', '/api/auth/guest', { nickname: 'bob' })
   const { code } = (await a('POST', '/api/duels', { mode: 'async', ...PARAMS, rounds: 1 })).body
   await b('POST', `/api/duels/${code}/join`)
+  await a('POST', `/api/duels/${code}/rounds/1/start`)
+  await b('POST', `/api/duels/${code}/rounds/1/start`)
   const s = (await a('POST', `/api/duels/${code}/rounds/1/start`)).body
   // the data carries a spread, the duel does not: buy and sell fill at the chart price
   assert.equal(s.cut.spread, 0)
@@ -193,7 +271,6 @@ test('review: real candles and trades, only after the duel is over', async () =>
   await a('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'buy', sl: entry - s.minStop * 2, tp: entry + s.minStop * 4, note: `  ${'trend up '.repeat(30)}` })
   assert.equal((await a('GET', `/api/duels/${code}/rounds/1/review`)).status, 409, 'locked while bob still plays')
 
-  await b('POST', `/api/duels/${code}/rounds/1/start`)
   await b('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'skip', note: 'bob was unsure' })
   const detail = (await a('GET', `/api/duels/${code}`)).body
   const mine = detail.rounds[0].results.find((x: { nickname: string }) => x.nickname === 'alice')
@@ -242,6 +319,7 @@ test('insights: only your trades from finished duels, in real prices', async () 
   // open async duel: must not show yet
   const open = (await a('POST', '/api/duels', { mode: 'async', ...PARAMS, rounds: 1 })).body.code
   await b('POST', `/api/duels/${open}/join`)
+  await b('POST', `/api/duels/${open}/rounds/1/start`)
   const so = (await a('POST', `/api/duels/${open}/rounds/1/start`)).body
   await a('POST', `/api/duels/${open}/rounds/1/decide`, { side: 'sell', sl: so.cut.close + so.minStop * 3 })
 
@@ -262,17 +340,20 @@ test('R history: hourly path of every trade, only from finished duels', async ()
   await b('POST', '/api/auth/guest', { nickname: 'bob' })
   const { code } = (await a('POST', '/api/duels', { mode: 'async', ...PARAMS, rounds: 1, runMinutes: 240 })).body
   await b('POST', `/api/duels/${code}/join`)
+  await a('POST', `/api/duels/${code}/rounds/1/start`)
+  await b('POST', `/api/duels/${code}/rounds/1/start`)
   const play = async (c: typeof a, side: string) => {
     const s = (await c('POST', `/api/duels/${code}/rounds/1/start`)).body
     const dir = side === 'buy' ? 1 : -1
-    return (await c('POST', `/api/duels/${code}/rounds/1/decide`, { side, sl: s.cut.close - dir * s.minStop * 4, tp: null })).body.outcome
+    return (await c('POST', `/api/duels/${code}/rounds/1/decide`, { side, sl: s.cut.close - dir * s.minStop * 4, tp: null })).body
   }
-  const mine = await play(a, 'buy')
+  assert.equal((await play(a, 'buy')).waiting, true)
   assert.deepEqual((await a('GET', '/api/insights/path')).body, { total: 0, count: 0, base: 0, duels: [] }, 'nothing before the opponent is done')
   const open = (await a('GET', '/api/duels')).body.items[0]
-  assert.deepEqual(open.results, [mine.r])
+  assert.deepEqual(open.results, [], 'own result hidden until the round runs for both')
   assert.equal(open.players.find((p: { nickname: string }) => p.nickname === 'bob').totalR, null)
   await play(b, 'sell')
+  const mine = (await a('POST', `/api/duels/${code}/rounds/1/decide`, {})).body.outcome
   const h = (await a('GET', '/api/insights/path')).body
   assert.equal(h.count, 1)
   assert.equal(h.total, mine.r)
@@ -284,4 +365,28 @@ test('R history: hourly path of every trade, only from finished duels', async ()
   const rev = (await a('GET', `/api/duels/${code}/rounds/1/review`)).body.trades.find((t: { me: boolean }) => t.me)
   assert.equal(rev.best, Math.max(0, ...path.map((x) => x[1])) / 100)
   assert.equal((await a('GET', '/api/stats')).body.practice.length, 1)
+})
+
+test('shared card: upload signed in, public page with the card as link banner', async () => {
+  const { client } = setup()
+  const a = client()
+  const anon = client()
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])
+  const path = `/api/shares?title=${encodeURIComponent('Won a duel <b>: +2.00R')}`
+  assert.equal((await anon('POST', path, jpeg)).status, 401, 'sign in first')
+  await a('POST', '/api/auth/guest', { nickname: 'alice' })
+  assert.equal((await a('POST', path, new Uint8Array([1, 2, 3]))).status, 400, 'only images')
+  const up = await a('POST', path, jpeg)
+  assert.equal(up.status, 201)
+  assert.match(up.body.path, /^\/s\/[A-Za-z0-9_-]{10}$/)
+  const page = await anon('GET', up.body.path)
+  assert.equal(page.status, 200)
+  assert.match(page.body, /<meta name="twitter:card" content="summary_large_image" \/>/)
+  assert.ok(page.body.includes(`/api/shares/${up.body.id}.jpg`), 'og:image points at the card')
+  assert.ok(page.body.includes('Won a duel &#60;b&#62;: +2.00R') && !page.body.includes('<b>:'), 'title escaped')
+  const img = await anon('GET', `/api/shares/${up.body.id}.jpg`)
+  assert.equal(img.status, 200)
+  assert.deepEqual(img.body, jpeg)
+  assert.match(img.headers.get('cache-control')!, /immutable/)
+  assert.equal((await anon('GET', '/s/nope')).status, 302, 'unknown card goes home')
 })

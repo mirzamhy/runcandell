@@ -91,6 +91,10 @@ html { scroll-behavior: smooth; }
 .card{padding:20px}
 .card h2{display:flex;align-items:center;gap:9px;margin:0 0 14px;font-size:14px;line-height:20px;font-weight:600}
 .card h2 svg{color:var(--violet)}
+.lbp{display:flex;gap:2px;margin-left:auto;padding:2px;border-radius:8px;background:rgba(255,255,255,.05)}
+.lbp button{height:24px;min-width:34px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--t3);font:inherit;font-size:12px;font-weight:500;cursor:pointer}
+.lbp button:hover{color:var(--t1,#fff)}
+.lbp button[aria-pressed="true"]{background:#241c44;color:#fff}
 .card h2 small{margin-left:auto;font-size:12px;font-weight:400;color:var(--t3)}
 .rh{display:flex;align-items:end;gap:32px}
 .rh>div span{display:block;color:var(--t2)}

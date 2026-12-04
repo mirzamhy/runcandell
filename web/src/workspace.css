@@ -588,3 +588,15 @@ body.mq5.mq5-min .workspace { grid-template: 'strip' 50px 'cp' minmax(0, 1fr) 's
   .tm [data-o='arc'] { transition: none; }
 }
 
+
+/* sync duel: waiting for the opponent */
+.dwait { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; padding: 20px; background: rgba(8, 6, 16, .78); backdrop-filter: blur(4px); }
+.dwait-card { width: min(420px, 100%); padding: 28px 24px 22px; border-radius: 16px; background: #15121f; border: 1px solid #2c2640; box-shadow: 0 24px 60px rgba(0, 0, 0, .55); text-align: center; color: #e6e3f0; }
+.dwait-card h2 { margin: 14px 0 8px; font-size: 18px; line-height: 24px; }
+.dwait-card p { margin: 0 0 20px; color: #b3abc9; font-size: 14px; line-height: 21px; }
+.dwait-card code { padding: 1px 6px; border-radius: 6px; background: #241c44; color: #fff; font-weight: 600; letter-spacing: .06em; }
+.dwait-act { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.dwait-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #8b6cff; box-shadow: 0 0 0 0 rgba(139, 108, 255, .6); animation: dwait-pulse 1.4s ease-out infinite; }
+.dwait-inline { display: flex; align-items: center; gap: 10px; margin: 4px 0 0; color: var(--t2); font-size: 13px; }
+@keyframes dwait-pulse { 0% { box-shadow: 0 0 0 0 rgba(139, 108, 255, .6); } 100% { box-shadow: 0 0 0 12px rgba(139, 108, 255, 0); } }
+@media (prefers-reduced-motion: reduce) { .dwait-dot { animation: none; } }

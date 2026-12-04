@@ -155,6 +155,8 @@ export interface DuelDetail extends Omit<DuelParams, 'rounds' | 'runMinutes'> {
   joinable?: boolean
   status?: 'open' | 'done'
   nextRound?: number | null
+  /** rounds start and run together */
+  sync?: boolean
   players: DuelPlayer[]
   rounds: number | DuelRoundResult[]
 }
@@ -225,6 +227,10 @@ export interface Snapshot {
   runMinutes: number
   hardcore: boolean
   remaining: number
+  /** rounds start and run together with the opponent */
+  sync?: boolean
+  opponent?: string | null
+  opponentDecided?: boolean
   minStop: number
   cut: import('./types').Bar
   bars: Record<import('./types').TF, import('./types').Bar[]>
@@ -244,6 +250,30 @@ export interface DuelOutcome {
   tp: number | null
 }
 
+/** sync duel: the round has not started, you are waiting for your opponent to join or to be ready */
+export interface StartWait {
+  waiting: 'join' | 'ready'
+  round: number
+  rounds: number
+  opponent: string | null
+}
+/** sync duel: you locked in, the result runs once your opponent decided */
+export interface DecideWait {
+  waiting: true
+  opponent: string | null
+  /** seconds your opponent has left */
+  opponentLeft: number | null
+}
+export interface RoundClock {
+  started: boolean
+  remaining: number | null
+  decided: boolean
+  opponent: string | null
+  opponentReady: boolean
+  opponentDecided: boolean
+  settled: boolean
+}
+
 export interface DecideResult {
   outcome: DuelOutcome
   future: import('./types').Bar[]
@@ -259,19 +289,29 @@ export const duelApi = {
   list: () => call<{ items: DuelListItem[] }>('GET', '/duels'),
   get: (code: string) => call<DuelDetail>('GET', `/duels/${encodeURIComponent(code)}`),
   join: (code: string) => call<{ ok: true }>('POST', `/duels/${encodeURIComponent(code)}/join`),
-  start: (code: string, n: number) => call<Snapshot>('POST', `/duels/${encodeURIComponent(code)}/rounds/${n}/start`),
+  start: (code: string, n: number) => call<Snapshot | StartWait>('POST', `/duels/${encodeURIComponent(code)}/rounds/${n}/start`),
+  clock: (code: string, n: number) => call<RoundClock>('GET', `/duels/${encodeURIComponent(code)}/rounds/${n}/clock`),
   decide: (code: string, n: number, d: { side: 'buy' | 'sell' | 'skip'; type?: 'market' | 'limit' | 'stop'; price?: number | null; sl?: number | null; tp?: number | null; note?: string }) =>
-    call<DecideResult>('POST', `/duels/${encodeURIComponent(code)}/rounds/${n}/decide`, d),
+    call<DecideResult | DecideWait>('POST', `/duels/${encodeURIComponent(code)}/rounds/${n}/decide`, d),
+  /** sync duel: ask again for the result of a round you already locked in */
+  result: (code: string, n: number) => call<DecideResult | DecideWait>('POST', `/duels/${encodeURIComponent(code)}/rounds/${n}/decide`, {}),
   review: (code: string, n: number, tf: ReviewTF) => call<DuelReview>('GET', `/duels/${encodeURIComponent(code)}/rounds/${n}/review?tf=${tf}`),
 }
 
+export type Period = '7d' | '30d' | '90d'
 export interface Stats {
+  /** leaderboard window */
+  period: Period
   me: { totalR: number; duels: number; trades: number; winRate: number | null; rank: number | null; weekR: number | null }
   board: { rank: number; nickname: string; duels: number; totalR: number; me: boolean }[]
   /** UTC seconds of every round you decided in the last 90 days */
   practice: number[]
 }
-export const statsApi = { get: () => call<Stats>('GET', '/stats') }
+/** a result card shared as a link: /s/:id shows it as the link banner */
+export const shareApi = {
+  upload: (card: Blob, title: string) => call<{ id: string; path: string }>('POST', `/shares?title=${encodeURIComponent(title)}`, card),
+}
+export const statsApi = { get: (period: Period = '7d') => call<Stats>('GET', `/stats?period=${period}`) }
 
 /** your trades from finished duels, real prices, for the strategy statistics */
 export const insightsApi = { duels: () => call<{ trades: import('./engine/insights').InsightTrade[] }>('GET', '/insights/duels') }

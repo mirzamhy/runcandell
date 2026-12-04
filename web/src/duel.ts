@@ -2,7 +2,7 @@
  * Playing a duel round on the chart: strip with the timer, decision panel on the right,
  * draggable order / SL / TP lines, and the reveal. The lobby is duel.html.
  */
-import { duelApi, type DecideResult, type Snapshot } from './api'
+import { duelApi, type DecideResult, type DecideWait, type Snapshot, type StartWait } from './api'
 import { checkDecision, pendingTypeFor, type DuelOrderType } from './engine/duel'
 import { moveLine, type Levels, type LineField, type LineRule } from './engine/orderlines'
 import { type EditTarget } from './lineeditor'
@@ -87,13 +87,24 @@ interface Play {
   timer: number
   submitting: boolean
   revealed: DecideResult | null
+  /** sync duel: locked in, waiting for the opponent before the result runs */
+  waiting: DecideWait | null
+  /** sync duel: clock / result polling */
+  poll: number
+  /** the opponent's lock-in was announced */
+  oppTold: boolean
   note: string
   /** seconds already announced to screen readers */
   said: number
 }
 
+/** seconds between asks while waiting on the opponent */
+const POLL_MS = 2000
+
 export class DuelUI {
   play: Play | null = null
+  /** sync duel: waiting for the opponent to join or be ready, before the round exists here */
+  private lobby: { code: string; n: number; el: HTMLElement; poll: number } | null = null
   private activeField: LineField = 'sl'
   /** your R of the rounds played in this duel */
   private results: number[] = []
@@ -143,14 +154,23 @@ export class DuelUI {
   // ---------- a round ----------
 
   async startRound(code: string, n: number) {
-    let snap: Snapshot
+    let got: Snapshot | StartWait
     try {
-      snap = await duelApi.start(code, n)
+      got = await duelApi.start(code, n)
     } catch (err) {
+      this.closeLobby()
       toast((err as Error).message, 'bad')
       // round already played or not allowed: show the duel instead
       setTimeout(() => this.open(code), 1500)
       return
+    }
+    if ('waiting' in got) return this.showLobby(code, n, got)
+    this.closeLobby()
+    const snap = got
+    // leaving the previous round's screen (Play next round)
+    if (this.play) {
+      clearInterval(this.play.timer)
+      clearInterval(this.play.poll)
     }
     // copies: the reveal appends to these
     const bars = Object.fromEntries(Object.entries(snap.bars).map(([k, v]) => [k, [...v]])) as Record<TF, Bar[]>
@@ -163,6 +183,9 @@ export class DuelUI {
       timer: 0,
       submitting: false,
       revealed: null,
+      waiting: null,
+      poll: 0,
+      oppTold: false,
       note: '',
       said: Infinity,
     }
@@ -184,6 +207,104 @@ export class DuelUI {
       .catch(() => {})
     this.play.timer = window.setInterval(() => this.tick(), 250)
     this.tick()
+    if (snap.sync) {
+      if (snap.opponentDecided) this.tellOpponentLocked()
+      this.play.poll = window.setInterval(() => void this.pollClock(play), POLL_MS)
+    }
+  }
+
+  // ---------- sync duels: both players together ----------
+
+  /** Full-screen card while the opponent has not joined or is not ready for this round. */
+  private showLobby(code: string, n: number, w: StartWait) {
+    if (!this.lobby || this.lobby.code !== code || this.lobby.n !== n) {
+      this.closeLobby()
+      const el = document.createElement('div')
+      el.className = 'dwait'
+      el.setAttribute('role', 'dialog')
+      el.setAttribute('aria-live', 'polite')
+      document.body.append(el)
+      el.addEventListener('click', (e) => {
+        const b = (e.target as HTMLElement).closest<HTMLElement>('[data-w]')
+        if (!b) return
+        if (b.dataset.w === 'back') {
+          this.closeLobby()
+          this.quit()
+          this.open(code)
+        }
+        if (b.dataset.w === 'copy') {
+          const url = `${location.origin}/duel.html?code=${encodeURIComponent(code)}`
+          void navigator.clipboard?.writeText(url).then(() => toast('Invite link copied.'), () => toast(url))
+        }
+      })
+      this.lobby = { code, n, el, poll: window.setInterval(() => void this.startRound(code, n), POLL_MS) }
+    }
+    const who = w.opponent ? `<b>${esc(w.opponent)}</b>` : 'your opponent'
+    this.lobby.el.innerHTML = `<div class="dwait-card">
+      <span class="dwait-dot" aria-hidden="true"></span>
+      <h2>Round ${w.round} of ${w.rounds}</h2>
+      <p>${w.waiting === 'join'
+        ? `Waiting for an opponent to join. Send them the code <code>${esc(code)}</code>.`
+        : `Waiting for ${who} to be ready. The round and its timer start for both of you at the same moment.`}</p>
+      <div class="dwait-act">
+        ${w.waiting === 'join' ? '<button type="button" class="btn pri" data-w="copy">Copy invite link</button>' : ''}
+        <button type="button" class="btn" data-w="back">Back to the duel</button>
+      </div>
+    </div>`
+  }
+
+  private closeLobby() {
+    if (!this.lobby) return
+    clearInterval(this.lobby.poll)
+    this.lobby.el.remove()
+    this.lobby = null
+  }
+
+  private tellOpponentLocked() {
+    const p = this.play
+    if (!p || p.oppTold) return
+    p.oppTold = true
+    const name = p.snap.opponent ?? 'Your opponent'
+    if (!p.revealed && !p.waiting && !p.submitting) toast(`${name} locked in. You have 30 seconds at most.`, 'bad')
+    const where = this.strip.querySelector('[data-o="where"]')
+    if (where && !p.revealed) where.textContent = `Round ${p.snap.round} of ${p.snap.rounds}, ${name} locked in`
+  }
+
+  /** While you analyse: follow the shared clock (it drops to 30 s once the opponent locks in). */
+  private async pollClock(p: Play) {
+    if (this.play !== p || p.revealed || p.waiting || p.submitting) return
+    try {
+      const c = await duelApi.clock(p.code, p.snap.round)
+      if (this.play !== p || p.revealed || p.waiting) return
+      if (c.remaining !== null) {
+        const end = performance.now() + c.remaining * 1000
+        // only ever shorten: the server is the clock, a late poll must not hand out time
+        if (end < p.deadline - 1000) p.deadline = end
+      }
+      if (c.opponentDecided) this.tellOpponentLocked()
+    } catch {
+      // a missed poll changes nothing; the server still enforces the time
+    }
+  }
+
+  /** Locked in: ask for the result until the opponent has decided too, then run it. */
+  private async awaitResult(p: Play) {
+    if (this.play !== p || p.revealed) return
+    try {
+      const res = await duelApi.result(p.code, p.snap.round)
+      if (this.play !== p || p.revealed) return
+      if ('waiting' in res) {
+        p.waiting = res
+        this.renderWaiting()
+        return
+      }
+      clearInterval(p.poll)
+      p.waiting = null
+      p.revealed = res
+      await this.reveal(res)
+    } catch {
+      // try again on the next poll
+    }
   }
 
   // ---------- draft: one order, edited from the panel or the chart ----------
@@ -438,6 +559,7 @@ export class DuelUI {
     const p = this.play
     if (!p) return
     if (p.revealed) return this.renderResult()
+    if (p.waiting) return this.renderWaiting()
     const s = p.snap
     const d = p.draft
     const off = d.side ? '' : 'disabled'
@@ -479,7 +601,7 @@ export class DuelUI {
   /** everything that depends on the draft values, without rebuilding the panel */
   private sync() {
     const p = this.play
-    if (!p || p.revealed) return
+    if (!p || p.revealed || p.waiting) return
     const d = p.draft
     const e = this.entry()
     const err = this.error()
@@ -564,6 +686,24 @@ export class DuelUI {
     this.host.setLines(lines)
   }
 
+  /** Locked in, the opponent is still deciding. */
+  private renderWaiting() {
+    const p = this.play!
+    const w = p.waiting!
+    const s = p.snap
+    const d = p.draft
+    const name = w.opponent ? esc(w.opponent) : 'your opponent'
+    const what = d.side ? `${d.side === 'buy' ? 'Buy' : 'Sell'}${d.type === 'market' ? '' : ` ${d.type}`}` : 'Skip'
+    const left = w.opponentLeft === null ? '' : ` They have ${Math.ceil(w.opponentLeft)} s left.`
+    this.panel.innerHTML = `
+      <h2>Round ${s.round} of ${s.rounds}</h2>
+      <p class="lead"><b>${what}</b> locked in. Waiting for <b>${name}</b> to decide.${left} The next candles play for both of you at the same time.</p>
+      <p class="dwait-inline"><span class="dwait-dot" aria-hidden="true"></span>Waiting for ${name}</p>`
+    const tm = this.strip.querySelector<HTMLElement>('.tm')
+    if (tm) tm.hidden = true
+    this.quick.hidden = true
+  }
+
   private renderResult() {
     const p = this.play!
     const s = p.snap
@@ -595,7 +735,7 @@ export class DuelUI {
 
   private tick() {
     const p = this.play
-    if (!p || p.revealed) return
+    if (!p || p.revealed || p.waiting) return
     const left = Math.max(0, (p.deadline - performance.now()) / 1000)
     const el = this.strip.querySelector<HTMLElement>('[data-o="timer"]')
     if (el) {
@@ -664,6 +804,7 @@ export class DuelUI {
       }
       return
     }
+    if (p.waiting) return
     if (a === 'opts') this.setOpen(!this.panel.classList.contains('open'))
     if (a === 'buy' || a === 'sell') this.setSide(a)
     if (a === 'pend') {
@@ -726,6 +867,15 @@ export class DuelUI {
         what === 'skip' ? { side: 'skip', note: p.note } : { note: p.note, side: d.side!, type: d.type, price: d.type === 'market' ? null : d.price, sl: d.sl, tp: d.tp },
       )
       clearInterval(p.timer)
+      if ('waiting' in res) {
+        // sync duel: your order is locked, the result runs when your opponent has decided
+        clearInterval(p.poll)
+        p.waiting = res
+        this.renderWaiting()
+        p.poll = window.setInterval(() => void this.awaitResult(p), POLL_MS)
+        return
+      }
+      clearInterval(p.poll)
       p.revealed = res
       if (auto && res.outcome.reason === 'timeout') toast('Time is up: the round counts as a skip.', 'bad')
       await this.reveal(res)
@@ -776,9 +926,11 @@ export class DuelUI {
   }
 
   quit() {
+    this.closeLobby()
     const p = this.play
     if (!p) return
     clearInterval(p.timer)
+    clearInterval(p.poll)
     this.play = null
     this.panel.innerHTML = ''
     this.strip.innerHTML = ''

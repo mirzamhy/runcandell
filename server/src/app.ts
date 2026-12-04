@@ -13,6 +13,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { createHash, randomBytes } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { mountDuels } from './duel.ts'
+import { mountSharePublic, mountShareUpload } from './share.ts'
 import { checkEmail, checkPassword, dummyHash, hashPassword, loginBrake, verifyPassword } from './password.ts'
 import { googleJwks, suggestNickname, verifyGoogleToken, type JwksSource } from './google.ts'
 import { HttpError, idParam, int, json, obj, str } from './http.ts'
@@ -66,7 +67,8 @@ export function createApp(db: DatabaseSync, opt: AppOptions) {
   app.use('/api/*', async (c, next) => {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.header('x-rc') !== '1') throw new HttpError(403, 'The X-RC header is required.')
     await next()
-    c.header('Cache-Control', 'no-store')
+    // public images (shared cards) set their own caching
+    if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store')
     c.header('X-Content-Type-Options', 'nosniff')
   })
   const limitJson = bodyLimit({ maxSize: 2 * 1024 * 1024, onError: () => { throw new HttpError(413, 'Data too large.') } })
@@ -220,6 +222,9 @@ export function createApp(db: DatabaseSync, opt: AppOptions) {
     deleteCookie(c, COOKIE, { path: '/' })
     return c.json({ ok: true })
   })
+
+  // shared result cards: public page + image for link previews
+  mountSharePublic(app, db)
 
   // everything below needs a session
   app.use('/api/*', async (c, next) => {
@@ -509,6 +514,8 @@ export function createApp(db: DatabaseSync, opt: AppOptions) {
     if (!s) throw new HttpError(404, 'No screenshot.')
     return c.body(new Uint8Array(s.data), 200, { 'Content-Type': s.mime, 'Cache-Control': 'private, max-age=86400' })
   })
+
+  mountShareUpload(app, db, now)
 
   const m = opt.market
   mountDuels(app, db, !m ? null : 'of' in m ? m : singleMarket(m), now)

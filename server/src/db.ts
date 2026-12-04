@@ -141,6 +141,24 @@ const MIGRATIONS = [
   `
   ALTER TABLE duel_decisions ADD COLUMN note TEXT;
   `,
+  // duels against an opponent play each round together: it starts once both are ready (started_at),
+  // and the result runs once both decided. Duels from before keep the old one-by-one rules (sync = 0).
+  `
+  ALTER TABLE duels ADD COLUMN sync INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE duel_rounds ADD COLUMN started_at INTEGER;
+  `,
+  // result cards shared as a link: /s/:id shows the card as the link banner
+  `
+  CREATE TABLE shares (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL
+  );
+  CREATE INDEX shares_user ON shares(user_id, created_at);
+  `,
 ]
 
 export function openDb(path: string): DatabaseSync {
