@@ -96,7 +96,17 @@ let you: number[] = []
 let mask: number[] = []
 let timer = 0
 const sum = (a: number[]) => a.reduce((x, v) => x + v, 0)
-const deal = () => (rounds = pickRounds(pool.map((s) => s.symbol), Math.random).map((i) => pool[i]))
+/** slices already played on this visit: Play again deals new ones until the pool runs out */
+const seen = new Set<Slice>()
+function deal() {
+  let left = pool.filter((s) => !seen.has(s))
+  if (new Set(left.map((s) => s.symbol)).size < 3) {
+    seen.clear()
+    left = pool
+  }
+  rounds = pickRounds(left.map((s) => s.symbol), Math.random).map((i) => left[i])
+  for (const s of rounds) seen.add(s)
+}
 
 function drawPlay() {
   const B = rounds[round].bars
@@ -128,7 +138,7 @@ function ask(focus = false) {
   shown = 0
   $('mk').className = 'mk'
   $('ly').textContent = 'You'
-  $('lm').textContent = 'Mask'
+  $('lm').textContent = 'Opponent'
   board()
   $('pact').innerHTML = '<div class="three"><button type="button" class="s" data-d="-1">Sell</button><button type="button" class="k" data-d="0">Skip</button><button type="button" class="b" data-d="1">Buy</button></div>'
   drawPlay()
@@ -143,7 +153,7 @@ function finish(d: number, m: number, a: number, b: number) {
   const s = rounds[round]
   const day = new Date(s.time * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
   const did = d ? (d > 0 ? 'You bought' : 'You sold') : 'You skipped'
-  const what = `${did}, the mask ${m > 0 ? 'bought' : 'sold'}. ${s.symbol} M15, ${day}.`
+  const what = `${did}, the opponent ${m > 0 ? 'bought' : 'sold'}. ${s.symbol} M15, ${day}.`
   if (round < 2) {
     $('pact').innerHTML = `<div class="res"><b class="${tone(a)}">${fmtR(a)}</b><span>${what}</span><button type="button" class="lbtn sm" id="nx">Next round</button></div>`
     $('nx').onclick = () => {
@@ -153,7 +163,7 @@ function finish(d: number, m: number, a: number, b: number) {
     return
   }
   const w = sum(you) - sum(mask)
-  const head = w > 0.005 ? 'You win' : w < -0.005 ? 'Mask wins' : 'Draw'
+  const head = w > 0.005 ? 'You win' : w < -0.005 ? 'Opponent wins' : 'Draw'
   $('pact').innerHTML = `<div class="res end"><b>${head}</b><span>${what}</span><div class="two3"><button type="button" class="lbtn gh sm" id="ag">Play again</button><a class="lbtn sm" href="#join" data-pane="register">Duel a friend</a></div></div>`
   $('ag').onclick = () => {
     round = 0
@@ -174,8 +184,8 @@ function choose(d: number) {
   const b = settle(A, m, at)
   const n = Math.max(a.n, b.n)
   $('ly').textContent = d ? (d > 0 ? 'You bought' : 'You sold') : 'You skipped'
-  $('lm').textContent = m > 0 ? 'Mask bought' : 'Mask sold'
-  $('pact').innerHTML = `<div class="res"><span>The mask ${m > 0 ? 'bought' : 'sold'}. Playing the next candles.</span></div>`
+  $('lm').textContent = m > 0 ? 'Opponent bought' : 'Opponent sold'
+  $('pact').innerHTML = `<div class="res"><span>The opponent ${m > 0 ? 'bought' : 'sold'}. Playing the next candles.</span></div>`
   if (calm.matches || !n) {
     shown = n
     drawPlay()

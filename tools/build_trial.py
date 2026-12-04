@@ -14,7 +14,8 @@ import pyarrow.parquet as pq
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / 'data' / 'build'
 BEFORE, AFTER = 55, 44
-PER_PAIR = 3
+PER_PAIR = 10  # enough that a visitor rarely sees the same round twice
+YEARS = 6  # slices come from the last six years of M15
 # sample duel: 48 hours before the cut, 24 after; seller stopped, buyer reaches +2R
 DUO_CUT, DUO_BEFORE, DUO_AFTER = 1752148800, 48, 24
 random.seed(20261202)
@@ -23,16 +24,20 @@ random.seed(20261202)
 def load(sym):
     man = json.loads((BUILD / sym / 'manifest.json').read_text('utf8'))
     rows = []
-    for c in man['timeframes']['M15'][-3:]:
+    for c in man['timeframes']['M15'][-YEARS:]:
         t = pq.read_table(BUILD / sym / c['file']).to_pydict()
         rows += zip(t['time'], t['open'], t['high'], t['low'], t['close'])
     return man, rows
 
 
-def slice_of(sym):
+def slices_of(sym):
     man, rows = load(sym)
-    while True:
+    out, used = [], []
+    while len(out) < PER_PAIR:
         i = random.randrange(BEFORE, len(rows) - AFTER)
+        # no two slices of one pair share a candle
+        if any(abs(i - j) < BEFORE + AFTER for j in used):
+            continue
         part = rows[i - BEFORE + 1:i + AFTER + 1]
         # one stretch of trading, no weekend inside, and not a dead market
         if part[-1][0] - part[0][0] != 900 * (len(part) - 1):
@@ -40,8 +45,10 @@ def slice_of(sym):
         z = rows[i][4]
         atr = sum(r[2] - r[3] for r in rows[i - 13:i + 1]) / 14
         k = 6 / atr  # every slice moves about the same on screen
-        bars = [[round(1000 + (p - z) * k, 2) for p in r[1:5]] for r in part]
-        return {'symbol': sym, 'time': rows[i][0], 'bars': bars}
+        bars = [[round(1000 + (p - z) * k, 1) for p in r[1:5]] for r in part]
+        used.append(i)
+        out.append({'symbol': sym, 'time': rows[i][0], 'bars': bars})
+    return out
 
 
 since = {}
@@ -67,7 +74,7 @@ def duo():
 
 # US100 closes every day: no 99 M15 candles in a row without a gap, so it is left out
 pairs = ('XAUUSD', 'EURUSD', 'USDJPY', 'BTCUSD')
-out = {'since': since, 'cut': BEFORE, 'slices': [slice_of(s) for s in pairs for _ in range(PER_PAIR)], 'duo': duo()}
+out = {'since': since, 'cut': BEFORE, 'slices': [x for s in pairs for x in slices_of(s)], 'duo': duo()}
 dst = ROOT / 'web' / 'src' / 'home' / 'trial.json'
 dst.write_text(json.dumps(out, separators=(',', ':')) + '\n', 'utf8')
 print(dst, dst.stat().st_size, since, len(out['slices']), 'slices', out['duo']['label'])

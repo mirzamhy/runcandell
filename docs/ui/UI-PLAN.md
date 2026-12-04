@@ -374,7 +374,7 @@ Versi 2026-12-04, disetujui user lewat `docs/ui/landing-mockup.html` (sumber di 
 |---|---|---|
 | Header | Logo, Features, How a duel is scored, **Sign in**, **Create account** | HP: link tengah disembunyikan |
 | Latar hero | Kota candle: render Blender dari candle emas asli (`public/art/hero.webp`, 65 KB) | Dibuat dengan scene `hero` di `docs/ui/render/candles` |
-| Hero | "One chart. One decision. Beat the mask." + kartu tiga ronde lawan topeng | Topeng = gambar kecil di papan skor sebagai lawan, bukan WebGL. Label berubah jadi "You bought / Mask sold" setelah memilih. Tanpa intro (dihapus 2026-12-03) |
+| Hero | "One chart. One decision. Beat the opponent." + kartu tiga ronde lawan topeng (teks UI menyebutnya "opponent") | Topeng (mask.webp, menghadap depan) = gambar kecil di papan skor sebagai lawan, bukan WebGL. Label berubah jadi "You bought / Opponent sold" setelah memilih. Tanpa intro (dihapus 2026-12-03) |
 | Tiga ronde | 3 potongan M15 dari 3 pair berbeda, diacak dari pool 12 (`trial.json`), Sell/Skip/Buy, lanjutannya diputar, skor per ronde dan total | Topeng punya satu aturan: ikut arah 20 candle terakhir. SL 1,5 ATR, target 2R untuk keduanya, SL menang kalau kena satu bar (`engine/trial.ts`). US100 tidak ikut pool: tidak ada 99 candle M15 tanpa jeda |
 | Pasar | 5 pair + tahun awal data | Tahun dari manifest (FR-05) |
 | Same slice, opposite orders | Satu chart sticky, empat langkah. Scroll memutar 24 candle: Red sell kena stop −1R, Blue buy hampir kena stop lalu +2R | Data asli XAUUSD H1 10 Jul 2025, ditulis sebagai contoh. HP: langkah yang sudah lewat disembunyikan supaya tidak mengintip di sekitar kartu |
