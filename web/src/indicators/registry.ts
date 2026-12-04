@@ -548,74 +548,6 @@ class Banded extends Lines {
   }
 }
 
-// ---------- presets ----------
-
-const WAVE_KEYS = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'] as const
-
-const wave6ma: IndicatorDef = {
-  type: 'wave6ma',
-  name: '6-MA Wave Regime',
-  shortName: '6-MA Wave',
-  group: 'preset',
-  place: 'overlay',
-  defaultPriceLabels: true,
-  params: [
-    P('m1', 'MA 1', 10, 1, 5000),
-    P('m2', 'MA 2', 20, 1, 5000),
-    P('m3', 'MA 3', 200, 1, 5000),
-    P('m4', 'MA 4', 600, 1, 5000),
-    P('m5', 'MA 5', 1000, 1, 5000),
-    P('m6', 'MA 6', 1800, 1, 5000),
-  ],
-  options: [
-    {
-      key: 'maType',
-      label: 'MA Type',
-      kind: 'select',
-      value: 'SMA',
-      choices: [
-        { value: 'SMA', label: 'SMA' },
-        { value: 'EMA', label: 'EMA' },
-      ],
-    },
-    SOURCE_OPT,
-    ...TF_OPTS,
-  ],
-  colors: [
-    K('m1', 'MA 1 (Fast)', '#e91e63', { defaultWidth: 2 }),
-    K('m2', 'MA 2 (Base)', '#e6e9ef', { defaultWidth: 2 }),
-    K('m3', 'MA 3 (200)', '#f5a524', { defaultWidth: 2 }),
-    K('m4', 'MA 4 (600)', '#ff6d00', { defaultWidth: 2 }),
-    K('m5', 'MA 5 (1000)', '#d32f2f', { defaultWidth: 2 }),
-    K('m6', 'MA 6 (1800)', '#7f1d1d', { defaultWidth: 3 }),
-  ],
-  label: (c) => {
-    const t = String(c.options?.maType ?? 'SMA')
-    const p = WAVE_KEYS.map((k) => c.params[k]).join('/')
-    return `6-MA Wave (${t} ${p})${tfSuffix(c)}`
-  },
-  create(env, cfg) {
-    const inst = new Lines(env, cfg, wave6ma, 'overlay', [])
-    const idx = WAVE_KEYS.map((k) => inst.line(k, { tagFn: () => `MA ${cfg.params[k]}` }))
-    inst.update = (ctx) => {
-      const maKind = (cfg.options?.maType === 'EMA' ? 'EMA' : 'SMA') as C.MaKind
-      const res = computeMTF(ctx, cfg, (c) => {
-        const src = srcOf(c, cfg)
-        return Object.fromEntries(WAVE_KEYS.map((k) => [k, C.ma(src, cfg.params[k], maKind)]))
-      })
-      inst.data = res
-      WAVE_KEYS.forEach((k, j) => inst.setLine(idx[j], res[k]))
-    }
-    inst.values = (i) =>
-      WAVE_KEYS.filter((k) => plotVisible(cfg, k)).map((k) => [
-        String(cfg.params[k]),
-        fmt2(inst.data[k]?.[i] ?? NaN),
-        cfg.colors[k],
-      ])
-    return inst
-  },
-}
-
 // ---------- overlays ----------
 
 function movingAverage(kind: 'sma' | 'ema'): IndicatorDef {
@@ -1173,7 +1105,6 @@ const macdDef: IndicatorDef = {
 }
 
 export const INDICATORS: IndicatorDef[] = [
-  wave6ma,
   movingAverage('ema'),
   movingAverage('sma'),
   bollinger,
