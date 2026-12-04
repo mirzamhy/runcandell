@@ -10,7 +10,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const put = (el: HTMLElement, r: number) => {
   el.textContent = fmtR(r)
-  el.className = tone(r)
+  el.className = tone(r) + (el.classList.contains('hit') ? ' hit' : '')
 }
 
 type Line = [price: number, color: string, label: string]
@@ -24,6 +24,8 @@ type Chart = {
   zones?: [number, number, string][]
   lines?: Line[]
   marks?: { n: number; p: number; c: string }[]
+  /** a dashed line between two candle closes, with a label at its start */
+  trend?: { from: number; to: number; color: string; label: string }
 }
 
 /** candles up to cut + shown, the rest of the box empty or marked hidden */
@@ -73,6 +75,27 @@ function chart(c: HTMLCanvasElement, o: Chart) {
     g.fillRect(x - 0.5, y(hi), 1, y(lo) - y(hi))
     g.fillRect(x - bw / 2, Math.min(y(op), y(cl)), bw, Math.max(1, Math.abs(y(op) - y(cl))))
   })
+  if (o.trend) {
+    const { from, to, color, label } = o.trend
+    const x0 = (from + 0.5) * cw
+    const x1 = (to + 0.5) * cw
+    const y0 = y(o.bars[from][3])
+    const y1 = y(o.bars[to][3])
+    g.save()
+    g.strokeStyle = color
+    g.lineWidth = 2
+    g.setLineDash([5, 4])
+    g.beginPath()
+    g.moveTo(x0, y0)
+    g.lineTo(x1, y1)
+    g.stroke()
+    g.fillStyle = color
+    for (const [px, py] of [[x0, y0], [x1, y1]]) g.fillRect(px - 2.5, py - 2.5, 5, 5)
+    g.font = '600 11px Archivo, sans-serif'
+    g.textBaseline = 'bottom'
+    g.fillText(label, Math.max(2, x0 - 4), Math.max(14, Math.min(y0, y1) - 8))
+    g.restore()
+  }
   for (const m of o.marks ?? []) {
     if (o.shown < m.n) continue
     g.fillStyle = m.c
@@ -112,13 +135,16 @@ function drawPlay() {
   const B = rounds[round].bars
   const at = risk(B, K)
   const L = side ? [1000, 1000 - side * at, 1000 + side * at * 2] : []
-  const seen = B.slice(0, K + shown)
+  const vis = B.slice(0, K + shown)
+  const up = maskSide(B, K) > 0
   chart($<HTMLCanvasElement>('pcv'), {
     bars: B,
     cut: K,
     shown,
     hide: side === null,
-    range: [Math.min(...seen.map((b) => b[2]), ...L) - 3, Math.max(...seen.map((b) => b[1]), ...L) + 3],
+    range: [Math.min(...vis.map((b) => b[2]), ...L) - 3, Math.max(...vis.map((b) => b[1]), ...L) + 3],
+    // once you have chosen, show what the opponent looked at
+    trend: side === null ? undefined : { from: K - 21, to: K - 1, color: '#ffb36b', label: `Opponent: last 20 went ${up ? 'up' : 'down'}` },
     zones: side ? [[L[0], L[2], 'rgba(47,212,176,.14)'], [L[0], L[1], 'rgba(255,107,94,.14)']] : [],
     lines: side ? [[L[1], DN, 'Stop'], [L[2], UP, 'Target'], [L[0], '#e6deff', 'Entry']] : [],
   })
@@ -127,9 +153,15 @@ function drawPlay() {
 function board() {
   put($('sy'), sum(you))
   put($('sm'), sum(mask))
-  $('py').textContent = you.map(num).join('  ')
-  $('pm').textContent = mask.map(num).join('  ')
-  $('rn').textContent = `Round ${round + 1} of 3`
+  $('py').textContent = you.map(num).join(' · ')
+  $('pm').textContent = mask.map(num).join(' · ')
+  // one dot per round: who took it, and the round being played
+  $('rn').innerHTML = `<span class="vh">Round ${round + 1} of 3</span><ol class="rds" aria-hidden="true">${[0, 1, 2]
+    .map((i) => {
+      const k = i < you.length ? (you[i] - mask[i] > 0.005 ? 'won' : you[i] - mask[i] < -0.005 ? 'lost' : 'draw') : i === round ? 'now' : 'next'
+      return `<li data-r="${k}"></li>`
+    })
+    .join('')}</ol><small aria-hidden="true">Round ${round + 1}</small>`
 }
 
 function ask(focus = false) {
@@ -140,9 +172,31 @@ function ask(focus = false) {
   $('ly').textContent = 'You'
   $('lm').textContent = 'Opponent'
   board()
-  $('pact').innerHTML = '<div class="three"><button type="button" class="s" data-d="-1">Sell</button><button type="button" class="k" data-d="0">Skip</button><button type="button" class="b" data-d="1">Buy</button></div>'
+  $('pact').innerHTML = '<div class="three"><button type="button" class="s" data-d="-1" aria-keyshortcuts="S">Sell<kbd aria-hidden="true">S</kbd></button><button type="button" class="k" data-d="0" aria-keyshortcuts="K">Skip<kbd aria-hidden="true">K</kbd></button><button type="button" class="b" data-d="1" aria-keyshortcuts="B">Buy<kbd aria-hidden="true">B</kbd></button></div>'
   drawPlay()
   if (focus) $('pact').querySelector('button')!.focus({ preventScroll: true })
+}
+
+const dayOf = (t: number) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+function summary() {
+  return `<table class="sum"><thead><tr><th scope="col">Round</th><th scope="col" class="num">You</th><th scope="col" class="num">Opp.</th></tr></thead><tbody>${rounds
+    .map((s, i) => `<tr><th scope="row">${s.symbol} <small>${dayOf(s.time)}</small></th><td class="num ${tone(you[i])}">${fmtR(you[i])}</td><td class="num ${tone(mask[i])}">${fmtR(mask[i])}</td></tr>`)
+    .join('')}</tbody></table>`
+}
+
+async function share() {
+  const text = `I scored ${fmtR(sum(you))} against the opponent's ${fmtR(sum(mask))} in three hidden market rounds on duelcandle.`
+  const url = location.origin + '/'
+  try {
+    if (navigator.share) await navigator.share({ text, url })
+    else {
+      await navigator.clipboard.writeText(`${text} ${url}`)
+      $('sh').textContent = 'Copied'
+    }
+  } catch {
+    // the share sheet was closed
+  }
 }
 
 function finish(d: number, m: number, a: number, b: number) {
@@ -151,11 +205,11 @@ function finish(d: number, m: number, a: number, b: number) {
   board()
   $('mk').className = `mk ${a > b ? 'lost' : a < b ? 'won' : ''}`
   const s = rounds[round]
-  const day = new Date(s.time * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+  const day = dayOf(s.time)
   const did = d ? (d > 0 ? 'You bought' : 'You sold') : 'You skipped'
   const what = `${did}, the opponent ${m > 0 ? 'bought' : 'sold'}. ${s.symbol} M15, ${day}.`
   if (round < 2) {
-    $('pact').innerHTML = `<div class="res"><b class="${tone(a)}">${fmtR(a)}</b><span>${what}</span><button type="button" class="lbtn sm" id="nx">Next round</button></div>`
+    $('pact').innerHTML = `<div class="res"><b class="${tone(a)}">${fmtR(a)}</b><span>${what}</span><button type="button" class="lbtn sm" id="nx" aria-keyshortcuts="Enter">Next round</button></div>`
     $('nx').onclick = () => {
       round++
       ask(true)
@@ -164,7 +218,8 @@ function finish(d: number, m: number, a: number, b: number) {
   }
   const w = sum(you) - sum(mask)
   const head = w > 0.005 ? 'You win' : w < -0.005 ? 'Opponent wins' : 'Draw'
-  $('pact').innerHTML = `<div class="res end"><b>${head}</b><span>${what}</span><div class="two3"><button type="button" class="lbtn gh sm" id="ag">Play again</button><a class="lbtn sm" href="#join" data-pane="register">Duel a friend</a></div></div>`
+  $('pact').innerHTML = `<div class="res end"><b>${head}</b><span>${what}</span>${summary()}<div class="two3"><button type="button" class="lbtn gh sm" id="ag" aria-keyshortcuts="Enter">Play again</button><button type="button" class="lbtn gh sm" id="sh">Share</button><a class="lbtn sm" href="#join" data-pane="register">Duel a friend</a></div></div>`
+  $('sh').onclick = () => void share()
   $('ag').onclick = () => {
     round = 0
     you = []
@@ -212,6 +267,8 @@ const range: [number, number] = [Math.min(...G.bars.map((b) => b[2]), 1000 - 2 *
 const RED = '#ff8a80'
 const BLUE = '#8fb0ff'
 let steps: HTMLElement[] = []
+/** candles shown on the last draw, to catch the moment a trade closes */
+let lastN = 0
 
 function drawDuo() {
   // the reader's line: middle of the screen, lower on phones, where the sticky chart covers the top
@@ -229,6 +286,16 @@ function drawDuo() {
   })
   put($('ra'), runningR(GA, -1, gat, red, n))
   put($('rb'), runningR(GA, 1, gat, blue, n))
+  // the moment a trade closes, its number pulses once (scrolling down only)
+  for (const [id, end] of [['ra', red.n], ['rb', blue.n]] as const) {
+    if (lastN < end && n >= end && !calm.matches) {
+      const el = $(id)
+      el.classList.remove('hit')
+      void el.offsetWidth
+      el.classList.add('hit')
+    }
+  }
+  lastN = n
   $('dw').textContent = k === 3 ? G.label : k === 2 ? `Hour ${n} of ${GA.length}` : 'Market hidden'
   chart($<HTMLCanvasElement>('dcv'), {
     bars: G.bars,
@@ -248,6 +315,23 @@ export function startLanding() {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-d]')
     if (b) choose(Number(b.dataset.d))
   }
+  // S / K / B to choose, Enter for the next round, while the game is on screen
+  addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || document.body.dataset.view !== 'login') return
+    const t = e.target instanceof HTMLElement ? e.target : document.body
+    if (t.closest('input, textarea, select, [contenteditable], dialog')) return
+    const r = $('pact').getBoundingClientRect()
+    if (r.bottom < 0 || r.top > innerHeight) return
+    const k = e.key.toLowerCase()
+    const d = ({ s: -1, k: 0, b: 1 } as Record<string, number>)[k]
+    const btn = d === undefined ? null : $('pact').querySelector<HTMLButtonElement>(`[data-d="${d}"]`)
+    if (btn) {
+      e.preventDefault()
+      btn.click()
+      return
+    }
+    if (k === 'enter' && t === document.body) ($('pact').querySelector<HTMLElement>('#nx, #ag'))?.click()
+  })
   const land = $('land')
   // hover light on the feature cards
   land.addEventListener('pointermove', (e) => {

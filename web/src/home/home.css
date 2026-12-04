@@ -271,3 +271,35 @@ html { scroll-behavior: smooth; }
   .lh .lbtn { padding: 0 10px; font-size: 13px; white-space: nowrap; }
   .lh { gap: 8px; }
 }
+
+/* ---------- hero polish (2026-12-04): round dots, key hints, end summary ---------- */
+.score .rn { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.score .rn small { color: #b3a9d1; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.rds { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rds li { width: 10px; height: 10px; border-radius: 50%; background: #2c2350; }
+.rds [data-r='now'] { background: transparent; box-shadow: inset 0 0 0 2px #cfc6ea; }
+.rds [data-r='won'] { background: var(--up); }
+.rds [data-r='lost'] { background: var(--sell); }
+.rds [data-r='draw'] { background: #8a80a8; }
+.three button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.three kbd { min-width: 18px; padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, .16); font: 600 11px/14px var(--font); color: rgba(255, 255, 255, .85); }
+@media (hover: none) { .three kbd { display: none; } }
+.res .sum { grid-column: 1 / -1; width: 100%; border-collapse: collapse; font-size: 13px; }
+.sum th, .sum td { height: 28px; padding: 0 0 0 10px; border-top: 1px solid rgba(160, 135, 255, .14); font-variant-numeric: tabular-nums; }
+.sum thead th { height: 20px; border-top: 0; color: #a99fc8; font-size: 11px; font-weight: 500; }
+.sum tbody th { padding: 0; color: #e6deff; font-weight: 600; text-align: left; white-space: nowrap; }
+.sum thead th:first-child { padding: 0; text-align: left; }
+.sum small { display: inline; margin-left: 4px; color: #a99fc8; font-weight: 400; }
+.sum .num { text-align: right; }
+@media (max-width: 640px) {
+  .score { gap: 8px; }
+  .score .rn { width: 44px; }
+  .score .rn small { display: none; }
+  .score i { font-size: 11px; }
+  .score .r { gap: 6px; }
+  .hero .score .mk { width: 38px; height: 50px; }
+  .res.end { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .res.end > b { font-size: 26px; line-height: 32px; }
+}
+@keyframes hit { 0% { transform: scale(1); } 35% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.dh b.hit { display: inline-block; animation: hit .6s cubic-bezier(.2, .7, .3, 1); }
