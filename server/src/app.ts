@@ -43,6 +43,11 @@ const MAX_SHOT = 600 * 1024
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 const token = (bytes: number) => randomBytes(bytes).toString('base64url')
+/**
+ * The visitor's IP. nginx sets X-Real-IP to the address it saw; the first X-Forwarded-For entry is
+ * whatever the client sent, so it only counts when there is no proxy header (local runs, tests).
+ */
+const clientIp = (c: Context) => c.req.header('x-real-ip')?.trim() || c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() || 'local'
 
 const NICK = /^[A-Za-z0-9_]{3,20}$/
 const SOURCES = new Set(['replay', 'backtest', 'manual'])
@@ -90,7 +95,7 @@ export function createApp(db: DatabaseSync, opt: AppOptions) {
   }
   /** new accounts per IP per hour; returns the commit step, run once the account exists */
   const signupSlot = (c: Context) => {
-    const ip = c.req.header('x-forwarded-for')?.split(',')[0].trim() ?? 'local'
+    const ip = clientIp(c)
     const recent = (signups.get(ip) ?? []).filter((t) => t > now() - 3600)
     if (recent.length >= (opt.signupLimit ?? 10)) throw new HttpError(429, 'Too many new accounts. Try again later.')
     return () => signups.set(ip, [...recent, now()])
@@ -122,7 +127,7 @@ export function createApp(db: DatabaseSync, opt: AppOptions) {
   const brake = loginBrake(now)
   // per IP looser: behind a proxy without X-Forwarded-For everyone shares one address
   const ipBrake = loginBrake(now, 40)
-  const ipOf = (c: Context) => c.req.header('x-forwarded-for')?.split(',')[0].trim() ?? 'local'
+  const ipOf = clientIp
   const emailTaken = (e: string) => !!db.prepare('SELECT 1 FROM users WHERE login_email = ?').get(e)
 
   app.post('/api/auth/register', limitJson, async (c) => {
@@ -210,8 +215,13 @@ export function createApp(db: DatabaseSync, opt: AppOptions) {
   app.post('/api/auth/recover', limitJson, async (c) => {
     const body = await json(c)
     const code = str(body.code, 'Code', 100, 10)
+    const ip = `recover:${ipOf(c)}`
+    ipBrake.check(ip)
     const u = db.prepare('SELECT id, nickname FROM users WHERE recovery_hash = ?').get(sha(code)) as User | undefined
-    if (!u) throw new HttpError(401, 'Wrong recovery code.')
+    if (!u) {
+      ipBrake.miss(ip)
+      throw new HttpError(401, 'Wrong recovery code.')
+    }
     startSession(c, u.id)
     return c.json({ user: { id: u.id, nickname: u.nickname } })
   })
