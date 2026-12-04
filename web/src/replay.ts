@@ -43,6 +43,8 @@ export class Replay {
   serverId: number | null = null
   name = ''
   readonly symbol: string
+  /** state before each step forward, newest last: Back pops one (trades opened later are undone too) */
+  private past: { time: number; account: AccountState; hLen: number; eLen: number }[] = []
 
   constructor(manifest: Manifest, cfg: AccountConfig = DEFAULT_CONFIG) {
     this.symbol = manifest.symbol
@@ -135,7 +137,30 @@ export class Replay {
       i++
     }
     if (i === this.cursor) return false
+    // positions and orders change in place: copy them; history and the equity curve only grow: keep their length
+    const a = this.account.toJSON()
+    this.past.push({
+      time: this.cursorTime,
+      account: { ...a, positions: structuredClone(a.positions), orders: structuredClone(a.orders), last: structuredClone(a.last), history: [], equityCurve: [] },
+      hLen: a.history.length,
+      eLen: a.equityCurve.length,
+    })
+    if (this.past.length > 1000) this.past.shift()
     this.advanceTo(i)
+    return true
+  }
+
+  get canBack(): boolean {
+    return this.past.length > 0
+  }
+
+  /** Undo the last step: cursor and paper account go back to how they were before it. */
+  back(): boolean {
+    const s = this.past.pop()
+    if (!s) return false
+    const now = this.account.toJSON()
+    this.account = Account.fromJSON({ ...s.account, history: now.history.slice(0, s.hLen), equityCurve: now.equityCurve.slice(0, s.eLen) })
+    this.cursor = Math.max(0, floorIndex(this.m1.bars, s.time))
     return true
   }
 

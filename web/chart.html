@@ -79,7 +79,8 @@
           <div class="rp" id="replay-bar" role="toolbar" aria-label="Replay controls" hidden>
             <span class="clock" data-r="clock"></span>
             <button type="button" data-r="play" class="play"></button>
-            <button type="button" class="it" data-r="step" title="Next candle (Shift + Right arrow)">Step</button>
+            <button type="button" class="it ico" data-r="back" title="Back one candle, undoing trades after it (Shift + Left arrow)" aria-label="Back one candle"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3v10M13 3.5L6.5 8l6.5 4.5z" /></svg></button>
+            <button type="button" class="it ico" data-r="step" title="Next candle (Shift + Right arrow)" aria-label="Next candle"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 3v10M3 3.5L9.5 8 3 12.5z" /></svg></button>
             <select data-r="speed" aria-label="Speed"></select>
             <button type="button" class="it rp-x" data-r="restart" title="Restart from the start point">Restart</button>
             <button type="button" class="it rp-x" data-r="exit">Exit replay</button>
@@ -143,6 +144,7 @@
       <dl>
         <dt><kbd>Space</kbd></dt><dd>Play or pause the replay</dd>
         <dt><kbd>Shift</kbd> <kbd>Right</kbd></dt><dd>Next candle</dd>
+        <dt><kbd>Shift</kbd> <kbd>Left</kbd></dt><dd>Back one candle (trades after it are undone)</dd>
         <dt><kbd>J</kbd></dt><dd>Show or hide the trades table</dd>
         <dt><kbd>K</kbd></dt><dd>Show or hide the side panel</dd>
         <dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo the last line you moved</dd>

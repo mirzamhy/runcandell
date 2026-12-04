@@ -1860,6 +1860,20 @@ async function stepOnce(): Promise<boolean> {
   return moved
 }
 
+/** Step back one candle: undoes the last step, trades opened after it included. */
+function stepBack() {
+  const r = replay
+  if (!r) return
+  stopPlay()
+  if (!r.back()) {
+    toast(r.cursorTime > r.startTime ? 'Can only go back over steps made since you opened this session. Use Restart to start over.' : 'This is the start point.', 'bad')
+    return
+  }
+  trade.attach(r.account)
+  render()
+  saveSession()
+}
+
 /** Scroll along when the newest candle reaches the right edge (like a live chart). */
 function keepCursorInView() {
   const r = chart.timeScale().getVisibleLogicalRange()
@@ -2025,6 +2039,7 @@ function buildReplayControls() {
       stopPlay()
       void stepOnce()
     }
+    if (act === 'back') stepBack()
     if (act === 'restart') {
       const from = replay.startTime
       void ask('Positions and history of this session are cleared.', { title: 'Restart from the start point?', ok: 'Restart', danger: true }).then((ok) => {
@@ -2069,6 +2084,11 @@ function buildReplayControls() {
     }
     if (tag === 'BUTTON') return
     if (!replay) return
+    if (e.key === 'ArrowLeft' && e.shiftKey) {
+      e.preventDefault()
+      stepBack()
+      return
+    }
     if (e.key === 'ArrowRight' && e.shiftKey) {
       e.preventDefault()
       stopPlay()
