@@ -4,6 +4,7 @@
  */
 import { CandlestickSeries, LineSeries, LineStyle, createChart, createSeriesMarkers, type IChartApi, type SeriesMarker, type Time, type UTCTimestamp } from 'lightweight-charts'
 import { duelApi, type DuelReview, type ReviewTF } from '../api'
+import { WHATIF_STOPS, WHATIF_TARGETS, type Lesson } from '../engine/lesson'
 import { DN, UP, esc, fmtR, tone } from '../shared/page'
 import { formatWall } from '../time'
 
@@ -49,16 +50,86 @@ function notes(d: DuelReview, t: Trade) {
   const x = afterExit(d, t)
   const risk = Math.abs(t.entry - t.sl)
   if (t.reason === 'sl' && t.best >= 0.8) out.push(`You were up ${fmtR(t.best)} before the stop. A break-even stop would have saved about 1R.`)
-  if (t.reason === 'sl' && x?.target) out.push('After the stop, price still reached your target. The direction was right, the stop was too close.')
+  if (t.reason === 'sl' && x?.target) {
+    // with the replays at hand, only call the stop too close when a wider one really would have won
+    if (!t.lesson || widerWin(t, t.lesson)) out.push('After the stop, price still reached your target. The direction was right, the stop was too close.')
+    else out.push('Price reached your target later, but only after going past even a stop twice as wide.')
+  }
   if (t.reason === 'tp' && x && x.best > Math.abs((t.tp ?? 0) - t.entry) / risk + 1) out.push(`After your target, price went on to ${fmtR(x.best)} from your entry.`)
   if (t.reason === 'time') out.push('Neither stop nor target was reached in 24 hours, so it closed at the last price.')
   return out
 }
 
+const span = (s: number) => {
+  const m = Math.max(1, Math.round(s / 60))
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
+}
+const tgt = (t: number | null) => (t === null ? 'No target' : `${t}R`)
+
+/** the what-if column of your own target (2R when it is not in the grid) */
+function myCol(t: Trade) {
+  if (t.tp === null || t.entry === null || t.sl === null) return WHATIF_TARGETS.indexOf(null)
+  const at = t.price ?? t.entry
+  const c = WHATIF_TARGETS.findIndex((x) => x !== null && Math.abs(Math.abs(t.tp! - at) / Math.abs(at - t.sl!) - x) < 0.05)
+  return c >= 0 ? c : 1
+}
+
+/** the narrowest wider stop that would have won with your target */
+function widerWin(t: Trade, L: Lesson): [number, number] | null {
+  for (const k of [1.5, 2]) {
+    const v = L.whatIf[WHATIF_STOPS.indexOf(k)][myCol(t)]
+    if (v !== null && v > 0) return [k, v]
+  }
+  return null
+}
+
+/** the one line worth remembering, only when the numbers clearly say it */
+function takeaway(t: Trade, L: Lesson) {
+  const row = WHATIF_STOPS.indexOf(1)
+  if (t.r < 0) {
+    const w = widerWin(t, L)
+    if (w) return `A stop ${w[0]}× as wide, same target, would have made <b>${fmtR(w[1])}</b>. The direction was right, the stop was too tight.`
+    let win: [number, number, number] | null = null
+    L.whatIf.forEach((row, i) => row.forEach((v, j) => {
+      if (v !== null && v > 0 && (!win || v > win[2])) win = [i, j, v]
+    }))
+    if (win) {
+      const [i, j, v] = win as [number, number, number]
+      return `Only a stop ${WHATIF_STOPS[i]}× yours with ${WHATIF_TARGETS[j] === null ? 'no target' : `a ${WHATIF_TARGETS[j]}R target`} would have won, <b>${fmtR(v)}</b>. At best the trade was ${fmtR(t.best)}.`
+    }
+    if (L.first === 'down') return `Price reached −1R before it ever reached +1R. At best the trade was ${fmtR(t.best)}, so no stop or target here would have saved it.`
+    if (L.before.moveR >= 2) return `Before you entered, price had already run <b>${fmtR(L.before.moveR)}</b> your way in 4 hours. Late entries like this often catch the pullback.`
+    if (!L.before.withTrend) return 'You traded against the last 20 candles and price kept going their way.'
+  }
+  if (t.r > 0 && row >= 0) {
+    const best = Math.max(...L.whatIf[row].filter((v): v is number => v !== null))
+    const at = L.whatIf[row].indexOf(best)
+    if (best > t.r + 0.9) return `Same stop, ${tgt(WHATIF_TARGETS[at]).toLowerCase()}: <b>${fmtR(best)}</b> instead of ${fmtR(t.r)}. Price had more to give.`
+  }
+  return ''
+}
+
+function lessonHtml(t: Trade, L: Lesson) {
+  const did = t.side === 'buy' ? 'bought' : 'sold'
+  const B = L.before
+  const pos = B.rangePos === null ? '' : `<li>Your entry sat at <b>${B.rangePos}%</b> of the last 24 hours' range${B.rangePos >= 80 ? ', near the high' : B.rangePos <= 20 ? ', near the low' : ''}.</li>`
+  const move = Math.abs(B.moveR) < 0.25 ? 'Price had hardly moved in the last 4 hours.' : `In the last 4 hours price moved <b>${fmtR(Math.abs(B.moveR))}</b> ${B.moveR > 0 ? 'your way' : 'against your side'}.`
+  const first =
+    L.first === 'up' ? `<b class="up">+1R</b> came first, at ${clock(L.firstAt!)}.` : L.first === 'down' ? `<b class="dn">−1R</b> came first, at ${clock(L.firstAt!)}.` : L.first === 'both' ? `+1R and −1R inside one minute, at ${clock(L.firstAt!)}.` : 'Price reached neither +1R nor −1R.'
+  const best = Math.max(...L.whatIf.flat().filter((v): v is number => v !== null))
+  const grid = `<table class="wif"><caption>Same entry, other stop and target</caption><thead><tr><th scope="col">Stop</th>${WHATIF_TARGETS.map((x) => `<th scope="col" class="num">${tgt(x)}</th>`).join('')}</tr></thead><tbody>
+    ${WHATIF_STOPS.map((k, i) => `<tr${k === 1 ? ' class="mine"' : ''}><th scope="row">${k}×${k === 1 ? ' <small>yours</small>' : ''}</th>${L.whatIf[i].map((v) => (v === null ? '<td class="num" title="Below the duel minimum stop">–</td>' : `<td class="num ${tone(v)}${v === best && best > 0 ? ' top' : ''}">${fmtR(v)}</td>`)).join('')}</tr>`).join('')}</tbody></table>`
+  const lead = takeaway(t, L)
+  return `<h3>What this trade teaches</h3>${lead ? `<p class="lead">${lead}</p>` : ''}<div class="lcols">
+    <div><h4>Before you decided</h4><ul><li>The last 20 M15 candles went <b>${B.trend > 0 ? 'up' : 'down'}</b>. You ${did} ${B.withTrend ? 'with' : 'against'} them.</li><li>${move}</li>${pos}</ul></div>
+    <div><h4>How the trade moved</h4><ul><li>${first}</li><li>Best <b class="${tone(t.best)}">${fmtR(t.best)}</b>${L.bestAt ? ` at ${clock(L.bestAt)}` : ''}, worst <b class="${tone(t.worst)}">${fmtR(t.worst)}</b>${L.worstAt ? ` at ${clock(L.worstAt)}` : ''}.</li>${L.held !== null ? `<li>Held for ${span(L.held)}.</li>` : ''}</ul></div>
+    <div>${grid}<p class="fine">Each cell is scored like a duel, in R of that stop, on the same M1 candles. When one candle touches both, the stop wins.</p></div></div>`
+}
+
 /** fills `box` and returns the function that shows a round */
 export function mountReview(box: HTMLElement, code: string) {
   box.innerHTML = `<div class="rvc"><div class="rvb"><b data-o="sym"></b><div class="tfs" role="group" aria-label="Timeframe">${TFS.map((t) => `<button type="button" data-tf="${t}" aria-pressed="${t === 'M15'}">${t}</button>`).join('')}</div><span class="key"></span></div>
-    <div class="rvg" data-o="chart" role="img" aria-label="Candles of the selected round with the trades"></div></div><div class="rvd" data-o="detail" aria-live="polite"></div>`
+    <div class="rvg" data-o="chart" role="img" aria-label="Candles of the selected round with the trades"></div></div><div class="rvd" data-o="detail" aria-live="polite"></div><section class="rvl" data-o="lesson" aria-label="What this trade teaches" hidden></section>`
   const q = (k: string) => box.querySelector<HTMLElement>(`[data-o="${k}"]`)!
   const cache = new Map<string, DuelReview>()
   let chart: IChartApi | null = null
@@ -166,6 +237,9 @@ export function mountReview(box: HTMLElement, code: string) {
       <tr><th scope="row">Result</th>${ts.map((t) => `<td class="num ${tone(t.r)}"><b>${fmtR(t.r)}</b></td>`).join('')}</tr></tbody></table>
       ${mine?.note ? `<p class="mynote"><b>Your note:</b> ${esc(mine.note)}</p>` : ''}
       ${list.length ? `<p class="tipx">${list.join(' ')}</p>` : ''}`
+    const ls = q('lesson')
+    ls.hidden = !mine?.lesson
+    if (mine?.lesson) ls.innerHTML = lessonHtml(mine, mine.lesson)
   }
 
   box.addEventListener('click', (e) => {

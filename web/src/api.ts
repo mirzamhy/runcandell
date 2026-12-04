@@ -201,7 +201,7 @@ export interface DuelReview {
   from: number
   to: number
   bars: import('./types').Bar[]
-  trades: (Required<Omit<DuelTradeResult, 'type'>> & { type: 'market' | 'limit' | 'stop'; me: boolean; note: string | null; entryTime: number | null; best: number; worst: number })[]
+  trades: (Required<Omit<DuelTradeResult, 'type'>> & { type: 'market' | 'limit' | 'stop'; me: boolean; note: string | null; entryTime: number | null; best: number; worst: number; lesson: import('./engine/lesson').Lesson | null })[]
 }
 
 export interface DuelListItem {

@@ -5,7 +5,7 @@
 import { api, duelApi, insightsApi, type DuelDetail, type DuelListItem, type DuelRoundResult, type User } from '../api'
 import type { InsightTrade } from '../engine/insights'
 import { setFavicon } from '../shared/brand'
-import { activeRow, appBar, bindCreate, bindJoin, bindRows, copyText, createCard, duelUrl, esc, fmtR, historyTable, joinHtml, minutes, num, playUrl, plural, toast } from '../shared/page'
+import { activeRow, appBar, bindCreate, bindJoin, bindRows, copyText, createCard, duelUrl, esc, fmtR, historyTable, joinHtml, resultOf, minutes, num, playUrl, plural, toast } from '../shared/page'
 import '../shared/theme.css'
 import '../shared/app.css'
 import './duel.css'
@@ -26,7 +26,7 @@ const RULES = [
   ['Stop loss required', 'The distance to your stop is 1R. The target is optional.'],
   ['24 hours of candles', 'Stop, target or the end of the day closes the trade. If one candle touches both, the stop wins.'],
   ['Market, limit or stop', 'A limit or stop order that price never reaches scores 0R.'],
-  ['Scored in R', 'Every round adds to your total, spread included. The higher total wins.'],
+  ['Scored in R', 'Every round adds to your total. No spread: buy and sell fill at the price on the chart. The higher total wins.'],
   ['Hidden until done', 'Nobody sees the other result before both have finished.'],
 ]
 type Tab = 'active' | 'history' | 'insights' | 'rules'
@@ -47,6 +47,8 @@ async function renderLobby() {
   let trades: InsightTrade[] | null = null
   let failed = ''
   let tab: Tab = TABS.find((t) => location.hash === `#${t}`) ?? 'active'
+  /** History filter */
+  const hf: { res: 'all' | 'w' | 'l' | 'd' | 's'; pair: string } = { res: 'all', pair: 'all' }
 
   const show = () => {
     for (const b of app.querySelectorAll<HTMLElement>('[data-l]')) {
@@ -71,7 +73,17 @@ async function renderLobby() {
     const open = list!.filter((d) => d.status !== 'done')
     const done = list!.filter((d) => d.status === 'done')
     if (tab === 'active') inner(open.length ? open.map((d) => activeRow(d, me.nickname)).join('') : '<p class="mut">No active duels. Create one above, or join with a code.</p>')
-    else inner(done.length ? historyTable(done, me.nickname) : '<p class="mut">Finished duels are listed here with every round.</p>')
+    else if (!done.length) inner('<p class="mut">Finished duels are listed here with every round. Open one to review each trade.</p>')
+    else {
+      const pairs = [...new Set(done.map((d) => d.pair))].sort()
+      if (!pairs.includes(hf.pair)) hf.pair = 'all'
+      const rows = done.filter((d) => (hf.res === 'all' || resultOf(d, me.nickname) === hf.res) && (hf.pair === 'all' || d.pair === hf.pair))
+      const chip = (v: typeof hf.res, t: string) => `<button type="button" class="hfc" data-a="hf-res" data-v="${v}" aria-pressed="${hf.res === v}">${t}</button>`
+      inner(`<div class="hf" role="group" aria-label="Filter finished duels">${chip('all', 'All')}${chip('w', 'Wins')}${chip('l', 'Losses')}${chip('d', 'Draws')}${done.some((d) => resultOf(d, me.nickname) === 's') ? chip('s', 'Solo') : ''}
+        <label class="hfp">Pair <select data-a="hf-pair"><option value="all">All pairs</option>${pairs.map((x) => `<option value="${esc(x)}"${x === hf.pair ? ' selected' : ''}>${x === 'random' ? 'Mixed' : esc(x)}</option>`).join('')}</select></label>
+        <span class="mut hfn">${plural(rows.length, 'duel')}. Open a duel to review every trade.</span></div>
+        ${rows.length ? historyTable(rows, me.nickname) : '<p class="mut">No finished duels match this filter.</p>'}`)
+    }
   }
   const load = async () => {
     failed = ''
@@ -110,6 +122,18 @@ async function renderLobby() {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]')
     if (b?.dataset.a === 'retry') void load()
     if (b?.dataset.a === 'in-tab' && trades) switchInsightsTab(body, trades, b.dataset.v as InsightsTab)
+    if (b?.dataset.a === 'hf-res') {
+      hf.res = b.dataset.v as typeof hf.res
+      show()
+      body.querySelector<HTMLElement>(`[data-a="hf-res"][data-v="${hf.res}"]`)?.focus()
+    }
+  })
+  body.addEventListener('change', (e) => {
+    const t = e.target as HTMLSelectElement
+    if (t.dataset.a !== 'hf-pair') return
+    hf.pair = t.value
+    show()
+    body.querySelector<HTMLElement>('[data-a="hf-pair"]')?.focus()
   })
   await load()
   if (tab !== 'active') app.querySelector('.lob')!.scrollIntoView()

@@ -7,6 +7,7 @@
     "dev": "node --watch --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/index.ts",
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/index.ts",
     "typecheck": "tsc --noEmit",
+    "rescore": "node --disable-warning=ExperimentalWarning src/rescore.ts",
     "test": "node --disable-warning=ExperimentalWarning --test src/app.test.ts src/duel.test.ts src/google.test.ts src/password.test.ts"
   },
   "dependencies": {

@@ -190,12 +190,22 @@ export function activeRow(d: DuelListItem, me: string) {
   return `<div class="go">${ring(d.results.length, d.rounds)}<div><b><a href="${duelUrl(d.code)}" style="text-decoration:none">${title}</a></b><small>${what}</small></div>${act}</div>`
 }
 
+/** w win, l loss, d draw, s solo */
+export function resultOf(d: DuelListItem, me: string): 'w' | 'l' | 'd' | 's' {
+  const { mine, opp } = sides(d, me)
+  if (!opp) return 's'
+  const a = mine?.totalR ?? 0
+  const b = opp.totalR ?? 0
+  return Math.abs(a - b) < 0.005 ? 'd' : a > b ? 'w' : 'l'
+}
+const RESULT = { w: ['w', 'Win'], l: ['l', 'Loss'], d: ['', 'Draw'], s: ['', 'Solo'] } as const
+
 export function historyTable(list: DuelListItem[], me: string) {
   const rows = list.map((d) => {
     const { mine, opp } = sides(d, me)
     const a = mine?.totalR ?? 0
     const b = opp?.totalR ?? 0
-    const res = !opp ? ['', 'Solo'] : Math.abs(a - b) < 0.005 ? ['', 'Draw'] : a > b ? ['w', 'Win'] : ['l', 'Loss']
+    const res = RESULT[resultOf(d, me)]
     return `<tr data-href="${duelUrl(d.code)}"><td>${day(d.created_at)}</td><td><a href="${duelUrl(d.code)}">${opp ? esc(opp.nickname) : 'Solo'}</a></td><td>${spark(d.results)}</td>
       <td class="num ${tone(a)}" data-k="You">${fmtR(a)}</td><td class="num"${opp ? ' data-k="Opp."' : ''}>${opp ? fmtR(b) : '–'}</td><td class="num"><span class="tag ${res[0]}">${res[1]}</span></td></tr>`
   })

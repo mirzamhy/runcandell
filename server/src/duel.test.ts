@@ -186,6 +186,9 @@ test('review: real candles and trades, only after the duel is over', async () =>
   const { code } = (await a('POST', '/api/duels', { mode: 'async', ...PARAMS, rounds: 1 })).body
   await b('POST', `/api/duels/${code}/join`)
   const s = (await a('POST', `/api/duels/${code}/rounds/1/start`)).body
+  // the data carries a spread, the duel does not: buy and sell fill at the chart price
+  assert.equal(s.cut.spread, 0)
+  assert.ok(Object.values(s.bars as Record<string, { spread: number }[]>).every((list) => list.every((b) => b.spread === 0)), 'no spread in any timeframe')
   const entry = s.cut.close + s.cut.spread
   await a('POST', `/api/duels/${code}/rounds/1/decide`, { side: 'buy', sl: entry - s.minStop * 2, tp: entry + s.minStop * 4, note: `  ${'trend up '.repeat(30)}` })
   assert.equal((await a('GET', `/api/duels/${code}/rounds/1/review`)).status, 409, 'locked while bob still plays')
@@ -208,9 +211,18 @@ test('review: real candles and trades, only after the duel is over', async () =>
   assert.ok(t.note.startsWith('trend up') && t.note.length === 140, 'own note, trimmed and cut')
   assert.ok(!JSON.stringify([rv, detail]).includes('unsure'), 'the note of the other player stays private')
   assert.equal(t.entryTime, rv.cutTime, 'market order opens at the cut')
+  assert.equal(t.entry, rv.bid, 'a buy fills at the Bid: no spread in duels')
+  assert.equal(rv.ask, rv.bid)
   assert.ok(t.exitTime > rv.cutTime && t.exitTime <= rv.runEnd)
   assert.equal(rv.trades.find((x: { nickname: string }) => x.nickname === 'bob').side, 'skip')
-  assert.equal((await b('GET', `/api/duels/${code}/rounds/1/review`)).status, 200, 'both players can review')
+  // the lesson: only for your own trade, and your own stop and target replay to your real result
+  assert.ok(t.lesson && t.lesson.whatIf.length === 4 && t.lesson.whatIf.every((r: unknown[]) => r.length === 4))
+  assert.equal(t.lesson.whatIf[1][1], t.r, '1x stop with a 2R target is the trade itself')
+  assert.equal(t.lesson.before.withTrend, t.lesson.before.trend === 1)
+  assert.equal(rv.trades.find((x: { nickname: string }) => x.nickname === 'bob').lesson, null)
+  const other = (await b('GET', `/api/duels/${code}/rounds/1/review`))
+  assert.equal(other.status, 200, 'both players can review')
+  assert.equal(other.body.trades.find((x: { nickname: string }) => x.nickname === 'alice').lesson, null, 'no lesson for the other player')
 })
 
 test('insights: only your trades from finished duels, in real prices', async () => {

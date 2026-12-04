@@ -527,7 +527,6 @@ export class DuelUI {
     this.quick.hidden = false
     this.quick.innerHTML = `
       <button type="button" class="sell" data-b="sell" aria-pressed="${d.side === 'sell'}"><small>SELL</small>${this.bid().toFixed(2)}</button>
-      <span class="dq-spread">${p.snap.cut.spread.toFixed(2)}</span>
       <button type="button" class="buy" data-b="buy" aria-pressed="${d.side === 'buy'}"><small>BUY</small>${this.ask().toFixed(2)}</button>
       <button type="button" class="rq-pend" data-b="pend" title="Place a limit or stop order">Limit / Stop</button>`
   }

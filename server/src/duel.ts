@@ -27,6 +27,7 @@ import {
   type Outcome,
 } from '../../web/src/engine/duel.ts'
 import { rExtremes, rPath, type RPath } from '../../web/src/engine/rpath.ts'
+import { lessonOf, type Lesson } from '../../web/src/engine/lesson.ts'
 import type { Env } from './app.ts'
 import { HttpError, json } from './http.ts'
 import type { MarketData, MarketSource } from './market.ts'
@@ -88,7 +89,12 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     if (!source) throw new HttpError(503, 'Candle data is not available on the server yet.')
     return source
   }
-  const needMarket = (symbol: string): MarketData => needSource().of(symbol)
+  /** Duels are a game, not a broker account: every candle is read without spread, so buy and sell
+   *  fill, stop and take profit at the one price on the chart. Replay and backtest keep the spread. */
+  const needMarket = (symbol: string): MarketData => {
+    const m = needSource().of(symbol)
+    return { span: () => m.span(), bars: async (tf, from, to) => (await m.bars(tf, from, to)).map((b) => (b.spread ? { ...b, spread: 0 } : b)) }
+  }
 
   const duelByCode = (code: string): DuelRow => {
     const d = db.prepare('SELECT * FROM duels WHERE code = ?').get(code.toUpperCase()) as DuelRow | undefined
@@ -440,7 +446,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
     const tf = c.req.query('tf') === undefined ? 'M5' : pick(c.req.query('tf'), REVIEW_TFS, 'Timeframe')
     const r = roundOf(d.id, n)
     const m = needMarket(r.symbol)
-    const { cut } = await cutContext(m, r)
+    const { cut, m1 } = await cutContext(m, r)
     const fut = await future(m, r, d.run_minutes)
     const runEnd = fut.length ? fut[fut.length - 1].time : r.cut_time
     const step = TF_SEC[tf]
@@ -454,10 +460,14 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
         // the fill time is not stored: replay the same decision on the same candles (deterministic)
         let entryTime: number | null = null
         let ex = { best: 0, worst: 0 }
+        let lesson: Lesson | null = null
         if ((o.side === 'buy' || o.side === 'sell') && x.reason !== 'timeout' && o.sl !== null) {
-          const again = runDecision(cut, fut, { side: o.side, type: o.type ?? 'market', price: o.price ?? null, sl: o.sl, tp: o.tp })
+          const dec = { side: o.side, type: o.type ?? 'market', price: o.price ?? null, sl: o.sl, tp: o.tp }
+          const again = runDecision(cut, fut, dec)
           entryTime = again.entryTime ?? null
           ex = rExtremes(rPath(again, fut))
+          // only your own trade gets the lesson: it replays the round sixteen times
+          if (x.user_id === user.id) lesson = lessonOf(m1, cut, fut, dec, again)
         }
         return {
           nickname: ps.find((p) => p.user_id === x.user_id)?.nickname ?? '?',
@@ -474,6 +484,7 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
           r: o.r,
           reason: x.reason,
           note: x.user_id === user.id ? x.note : null,
+          lesson,
           ...ex,
         }
       })
