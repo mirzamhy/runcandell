@@ -49,6 +49,8 @@
             <option value="view">View</option>
             <option value="replay">Replay</option>
           </select>
+          <button type="button" class="it ico" id="type-btn" aria-haspopup="menu" title="Chart type" aria-label="Chart type"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="" /></svg></button>
+          <button type="button" class="it ico" id="cmp-btn" aria-haspopup="menu" title="Compare with another pair" aria-label="Compare with another pair"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 5v6M5 8h6" /></svg></button>
           <i class="sep"></i>
           <div class="ind-wrap">
             <button type="button" class="it" id="ind-btn" aria-haspopup="true" aria-expanded="false"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12l3.5-5 3 2.5L14 3M2 14.5h12" /></svg>Indicators</button>
@@ -64,6 +66,15 @@
           <select id="zone" aria-label="Time zone"></select>
           <button type="button" id="cs-btn" class="it ico" title="Chart settings: candle colours, background, grid, scale" aria-label="Chart settings">
             <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5H9M13 4.5h1.5M1.5 11.5H3M7 11.5h7.5" /><circle cx="11" cy="4.5" r="2" /><circle cx="5" cy="11.5" r="2" /></svg>
+          </button>
+          <button type="button" id="dw-btn" class="it ico x-tool" title="Data window: every value of the candle under the cursor" aria-label="Data window" aria-pressed="false">
+            <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M5 6h6M5 8.5h6M5 11h3" /></svg>
+          </button>
+          <button type="button" id="shot-btn" class="it ico x-tool" aria-haspopup="menu" title="Take a snapshot" aria-label="Take a snapshot">
+            <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5h2.5L6 3.5h4l1.5 2H14v7.5H2z" /><circle cx="8" cy="9" r="2.3" /></svg>
+          </button>
+          <button type="button" id="fs-btn" class="it ico x-tool" title="Fullscreen" aria-label="Fullscreen" aria-pressed="false">
+            <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" /></svg>
           </button>
           <div class="rp" id="replay-bar" role="toolbar" aria-label="Replay controls" hidden>
             <span class="clock" data-r="clock"></span>
@@ -92,6 +103,15 @@
           </div>
           <div class="chart" id="chart"></div>
           <div class="pane-layer" id="pane-chips"></div>
+          <button type="button" class="to-latest" id="to-latest" title="Scroll to the most recent candle (Alt + Shift + →)" aria-label="Scroll to the most recent candle" aria-keyshortcuts="Alt+Shift+ArrowRight" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l5 5-5 5M8 3l5 5-5 5" /></svg></button>
+          <div class="nav-float" id="nav-float" role="toolbar" aria-label="Chart navigation">
+            <button type="button" data-n="out" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" /></svg></button>
+            <button type="button" data-n="in" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9" /></svg></button>
+            <button type="button" data-n="left" title="Scroll to the left" aria-label="Scroll to the left"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg></button>
+            <button type="button" data-n="right" title="Scroll to the right" aria-label="Scroll to the right"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg></button>
+            <button type="button" data-n="reset" title="Reset chart view" aria-label="Reset chart view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5v2.5h2.5" /></svg></button>
+          </div>
+          <div class="data-win" id="data-win" role="region" aria-label="Data window" hidden></div>
           <div class="pick-dim" id="pick-dim" hidden></div>
           <div class="pick-line" id="pick-line" hidden><span class="pick-tag"></span></div>
           <div class="pick-line pick-mark" id="pick-mark" hidden><span class="pick-tag"></span></div>
@@ -128,6 +148,8 @@
         <dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo the last line you moved</dd>
         <dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Duplicate the selected drawing</dd>
         <dt><kbd>Del</kbd></dt><dd>Delete the selected drawing</dd>
+        <dt><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Right</kbd></dt><dd>Scroll to the newest candle</dd>
+        <dt><kbd>Shift</kbd> + click</dt><dd>Measure: click again to hold, once more to clear</dd>
         <dt><kbd>?</kbd></dt><dd>This list</dd>
       </dl>
       <form method="dialog"><button class="btn">Close</button></form>

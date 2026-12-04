@@ -316,6 +316,9 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private series!: ISeriesApi<'Candlestick'>
   private requestUpdate: () => void = () => {}
   private draft: Drawing | null = null
+  /** Shift+click quick measure (TradingView): 'live' follows the cursor, 'held' stays until the next click */
+  private measure: 'live' | 'held' | null = null
+  private measureXY: XY = { x: 0, y: 0 }
   private drag: Drag | null = null
   private lastFreeXY: XY = { x: -999, y: -999 }
   private digits = 2
@@ -367,6 +370,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   setTool(t: Tool) {
     this.tool = t
     this.draft = null
+    this.measure = null
     this.host.style.cursor = t === 'cursor' ? '' : 'crosshair'
     this.onToolChange(t)
     this.refresh()
@@ -751,6 +755,26 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     const pt = isFreehand(this.tool) ? this.toPt(x, y, false) : this.snapFromEvent(x, y, e)
     if (!pt) return
 
+    // quick measure: Shift+click starts, the next click holds it, one more click clears it
+    if (this.measure) {
+      this.block(e)
+      if (this.measure === 'live') this.measure = 'held'
+      else {
+        this.measure = null
+        this.draft = null
+      }
+      this.refresh()
+      return
+    }
+    if (this.tool === 'cursor' && e.shiftKey && !this.findHit(x, y)) {
+      this.block(e)
+      this.measure = 'live'
+      this.measureXY = { x, y }
+      this.draft = { id: 'measure', kind: 'range', pts: [pt, { ...pt }], style: this.newStyle('range') }
+      this.refresh()
+      return
+    }
+
     if (this.tool !== 'cursor') {
       this.block(e)
       const kind = this.tool
@@ -803,6 +827,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private onMove(e: PointerEvent) {
     const { x, y } = this.local(e)
     this.ctrl = e.ctrlKey || e.metaKey
+    if (this.measure === 'held') return
     if (this.draft) {
       if (isFreehand(this.draft.kind)) {
         if (Math.hypot(x - this.lastFreeXY.x, y - this.lastFreeXY.y) >= 4 && this.draft.pts.length < 500) {
@@ -852,6 +877,13 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   private onUp(e: PointerEvent) {
+    // Shift+drag: letting go holds the measure
+    if (this.measure === 'live') {
+      const { x, y } = this.local(e)
+      if (Math.hypot(x - this.measureXY.x, y - this.measureXY.y) > 6) this.measure = 'held'
+      this.block(e)
+      return
+    }
     if (this.draft && isFreehand(this.draft.kind)) {
       this.block(e)
       if (this.host.hasPointerCapture(e.pointerId)) this.host.releasePointerCapture(e.pointerId)

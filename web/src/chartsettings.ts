@@ -6,7 +6,8 @@
 import { ColorType, CrosshairMode, PriceScaleMode, type IChartApi, type ISeriesApi } from 'lightweight-charts'
 
 export interface Look {
-  candle: 'solid' | 'hollow'
+  /** chart type: candles, hollow candles, bars, Heikin Ashi, line or area (see charttype.ts) */
+  candle: 'solid' | 'hollow' | 'bars' | 'heikin' | 'line' | 'area'
   up: string
   down: string
   body: boolean
@@ -146,7 +147,7 @@ const TABS: { id: string; title: string; fields: Field[] }[] = [
     id: 'candle',
     title: 'Candle',
     fields: [
-      { k: 'candle', label: 'Style', type: 'select', options: [['solid', 'Solid candles'], ['hollow', 'Hollow candles (up candles hollow)']] },
+      { k: 'candle', label: 'Style', type: 'select', options: [['solid', 'Candles'], ['hollow', 'Hollow candles (up candles hollow)'], ['bars', 'Bars'], ['heikin', 'Heikin Ashi'], ['line', 'Line (close)'], ['area', 'Area (close)']] },
       { k: 'up', label: 'Up colour', type: 'color' },
       { k: 'down', label: 'Down colour', type: 'color' },
       { k: 'body', label: 'Body', type: 'check' },

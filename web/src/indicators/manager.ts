@@ -31,6 +31,8 @@ const ICON_GEAR =
   '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg>'
 const ICON_UP = '<svg viewBox="0 0 20 20"><path d="M5.5 12.5L10 8l4.5 4.5"/></svg>'
 const ICON_DOWN = '<svg viewBox="0 0 20 20"><path d="M5.5 7.5L10 12l4.5-4.5"/></svg>'
+const ICON_MAX = '<svg viewBox="0 0 20 20"><path d="M4 8V4h4M16 8V4h-4M4 12v4h4M16 12v4h-4"/></svg>'
+const ICON_RESTORE = '<svg viewBox="0 0 20 20"><path d="M8 4v4H4M12 4v4h4M8 16v-4H4M12 16v-4h4"/></svg>'
 const ICON_X = '<svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg>'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
@@ -139,6 +141,35 @@ export class IndicatorManager {
     for (const inst of this.instances.values()) {
       inst.update(ctx)
       if (tfChanged) inst.restyle(tf)
+    }
+    this.renderChips()
+  }
+
+  /** Data window rows: every visible indicator with its values at bar i. */
+  dataRows(i: number): { name: string; vals: [string, string, string][] }[] {
+    const out: { name: string; vals: [string, string, string][] }[] = []
+    for (const cfg of this.configs) {
+      const inst = this.instances.get(cfg.id)
+      const def = INDICATOR_BY_TYPE[cfg.type]
+      if (!inst || !def || cfg.hidden || !isVisibleOnTf(cfg, this.curTf)) continue
+      const vals = inst.values(i).filter(([, v]) => v !== '')
+      if (vals.length) out.push({ name: def.label(cfg), vals: vals as [string, string, string][] })
+    }
+    return out
+  }
+
+  /** pane shown alone (TradingView "Maximize pane"); null = all panes */
+  private maxed: number | null = null
+  private stretch: number[] = []
+  toggleMaxPane(idx: number) {
+    const panes = this.env.chart.panes()
+    if (this.maxed === null) {
+      this.stretch = panes.map((p) => p.getStretchFactor())
+      panes.forEach((p, k) => p.setStretchFactor(k === idx ? 1 : 0.0001))
+      this.maxed = idx
+    } else {
+      panes.forEach((p, k) => p.setStretchFactor(this.stretch[k] ?? 1))
+      this.maxed = null
     }
     this.renderChips()
   }
@@ -289,13 +320,18 @@ export class IndicatorManager {
       bar.innerHTML =
         `<button type="button" class="pane-act-btn" data-p="up" title="Move pane up" ${paneIdx <= 2 ? 'disabled' : ''}>${ICON_UP}</button>` +
         `<button type="button" class="pane-act-btn" data-p="down" title="Move pane down" ${paneIdx >= totalPanes - 1 ? 'disabled' : ''}>${ICON_DOWN}</button>` +
+        (this.maxed === paneIdx
+          ? `<button type="button" class="pane-act-btn" data-p="max" title="Restore panes" aria-label="Restore panes">${ICON_RESTORE}</button>`
+          : `<button type="button" class="pane-act-btn" data-p="max" title="Maximize pane" aria-label="Maximize pane">${ICON_MAX}</button>`) +
         `<button type="button" class="pane-act-btn" data-p="rm" title="Remove pane">${ICON_X}</button>`
       bar.addEventListener('click', (e) => {
         e.stopPropagation()
         const p = (e.target as HTMLElement).closest<HTMLElement>('[data-p]')?.dataset.p
         if (p === 'up') this.movePane(paneIdx, paneIdx - 1)
         else if (p === 'down') this.movePane(paneIdx, paneIdx + 1)
+        else if (p === 'max') this.toggleMaxPane(paneIdx)
         else if (p === 'rm') {
+          if (this.maxed !== null) this.toggleMaxPane(paneIdx)
           for (const id of ids) {
             this.instances.get(id)?.destroy()
             this.instances.delete(id)

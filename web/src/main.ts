@@ -3,6 +3,7 @@ import {
   ColorType,
   CrosshairMode,
   HistogramSeries,
+  LineSeries,
   LineStyle,
   TickMarkType,
   createChart,
@@ -37,8 +38,9 @@ import { AccountUI } from './account'
 import type { BacktestUI } from './backtest/ui'
 import { DuelUI, type DuelLine, type DuelMarker, type LineField } from './duel'
 import type { BtTrade } from './backtest/run'
-import { SeriesStore, TIMEFRAMES, dataSpan, loadManifest, loadSymbols, type Bar, type Manifest, type SymbolInfo, type TF } from './data'
-import { ChartSettingsDialog, alpha, applyLook, loadLook } from './chartsettings'
+import { SeriesStore, TIMEFRAMES, dataSpan, loadManifest, loadRange, loadSymbols, type Bar, type Manifest, type SymbolInfo, type TF } from './data'
+import { ChartSettingsDialog, alpha, applyLook, loadLook, saveLook } from './chartsettings'
+import { ChartTypes, KINDS } from './charttype'
 import { openMenu, type MenuItem } from './ctxmenu'
 import { DrawingLayer, type Drawing } from './drawings'
 import { askClear, DrawTools, magnetLabel } from './drawtools'
@@ -145,6 +147,8 @@ let picking = false
 /** replay start being chosen: open time of the last candle that stays visible (null = not chosen yet) */
 let pickTime: number | null = null
 let pickDragging = false
+/** x of the candle under the cursor while choosing a start: the dimmed future follows it */
+let pickHoverX: number | null = null
 let playing = false
 let speed = load<number>(KEY.speed, 5)
 /** bars currently on the chart (all loaded bars, or the replay-visible part) and their chart times */
@@ -242,6 +246,7 @@ const volume = chart.addSeries(
 )
 chart.panes()[0].setStretchFactor(4)
 chart.panes()[1].setStretchFactor(1)
+const types = new ChartTypes(chart, candles, current().digits)
 
 // ---------- chart look (settings dialog) ----------
 let look = loadLook()
@@ -259,15 +264,43 @@ function updateWatermark() {
 function setLook(l: typeof look) {
   look = l
   applyLook(chart, candles, volume, look)
+  types.apply(look)
+  syncTypeBtn()
   // an empty volume pane would keep its height: shrink it instead
   chart.panes()[1]?.setStretchFactor(look.volume ? 1 : 0.0001)
   updateWatermark()
   updateQuoteLines()
   if (shown.length) render()
 }
+/** the toolbar button shows the current chart type, like TradingView */
+function syncTypeBtn() {
+  const k = KINDS.find((x) => x.id === look.candle) ?? KINDS[1]
+  const b = $('type-btn')
+  b.title = `Chart type: ${k.label}`
+  b.setAttribute('aria-label', `Chart type: ${k.label}`)
+  b.querySelector('path')!.setAttribute('d', k.icon)
+}
+syncTypeBtn()
+$('type-btn').addEventListener('click', (e) => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  openMenu(
+    r.left,
+    r.bottom + 4,
+    KINDS.map((k) => ({
+      label: k.label,
+      hint: k.id === look.candle ? 'on' : '',
+      act: () => {
+        if (k.id === look.candle) return
+        setLook({ ...look, candle: k.id })
+        saveLook(look)
+      },
+    })),
+  )
+})
 const lookDialog = new ChartSettingsDialog(look, setLook)
 const openChartSettings = () => lookDialog.open(look)
 applyLook(chart, candles, volume, look)
+types.apply(look)
 if (!look.volume) chart.panes()[1]?.setStretchFactor(0.0001)
 
 const drawings = new DrawingLayer(
@@ -1127,6 +1160,7 @@ function render(opts: { incremental?: boolean } = {}) {
     v[i] = { time, value: b.volume, color: b.close >= b.open ? upVol : downVol }
   }
   shownTimes = c.map((x) => x.time)
+  const drawn = types.shape(c)
 
   const key = `${tf}|${zone}`
   const n = c.length
@@ -1135,11 +1169,13 @@ function render(opts: { incremental?: boolean } = {}) {
   if (canAppend) {
     // replay step: only the last candle changed and maybe a few were added
     for (let i = renderedLen - 1; i < n; i++) {
-      candles.update(c[i])
+      candles.update(drawn[i])
+      types.update(c[i])
       volume.update(v[i])
     }
   } else {
-    candles.setData(c)
+    candles.setData(drawn)
+    types.setData(c)
     volume.setData(v)
   }
   renderKey = key
@@ -1157,6 +1193,8 @@ function render(opts: { incremental?: boolean } = {}) {
   drawings.refresh()
   updateLegend()
   updateStatus()
+  updateDataWin(-1)
+  void syncCompare()
   if (!duelBars) ws.strip({ bars: shown, replay: !!replay, hideDate: hideDate(), fmt })
   if (replay) {
     trade.refresh()
@@ -1202,10 +1240,12 @@ function updateLegend(param?: MouseEventParams<Time>) {
     `<span><span class="k">C</span><span class="${cls}">${fmt(b.close)}</span></span>`,
     `<span class="${cls}">${chg >= 0 ? '+' : ''}${fmt(chg)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)</span>`,
     `<span><span class="k">Vol</span>${b.volume.toLocaleString('en-US')}</span>`,
+    ...(cmp && cmpVals.has(b.time) ? [`<span style="color:${CMP_COLOR}"><span class="k">${cmp.sym}</span>${cmpVals.get(b.time)!.toFixed(cmp.digits)}</span>`] : []),
   ].join('')
 }
 
 function updateStatus() {
+  rangesEl.hidden = !!duelBars
   const zoneLabel = ZONES.find((z) => z.id === zone)?.label ?? zone
   if (duelBars) {
     statusInfo.textContent = `Prices are rescaled so the market stays hidden. Date${duelHard ? ' and time' : ''} hidden too. Candles are Bid.`
@@ -1334,8 +1374,242 @@ async function goLatest() {
   })
 }
 
+const toLatest = $('to-latest')
+/** the » button: only while the newest candle is off screen, placed left of the price scale, above the time axis */
+function syncToLatest(r: LogicalRange | null = chart.timeScale().getVisibleLogicalRange()) {
+  const away = !!r && !!store && (r.to < shown.length - 1 || (!replay && !duelBars && !store.atLatest))
+  toLatest.hidden = !away
+  const w = chartWrap.getBoundingClientRect()
+  const c = chartEl.getBoundingClientRect()
+  const psW = chart.priceScale('right').width()
+  navFloat.style.left = `${c.left - w.left + (c.width - psW) / 2}px`
+  navFloat.style.bottom = `${w.bottom - c.bottom + chart.timeScale().height() + 10}px`
+  dataWin.style.right = `${w.right - c.right + psW + 8}px`
+  if (!away) return
+  toLatest.style.right = `${w.right - c.right + chart.priceScale('right').width() + 8}px`
+  toLatest.style.bottom = `${w.bottom - c.bottom + chart.timeScale().height() + 8}px`
+}
+
+// ---------- TradingView extras: navigation buttons, data window, range presets, fullscreen, snapshot, compare ----------
+
+const escH = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!)
+let symbolList: SymbolInfo[] = []
+
+const navFloat = $('nav-float')
+function zoomBy(k: number) {
+  const r = chart.timeScale().getVisibleLogicalRange()
+  if (!r) return
+  const span = Math.max(10, Math.min(5000, (r.to - r.from) * k))
+  chart.timeScale().setVisibleLogicalRange({ from: r.to - span, to: r.to })
+}
+function scrollBars(k: number) {
+  const r = chart.timeScale().getVisibleLogicalRange()
+  if (!r) return
+  const d = (r.to - r.from) * k
+  chart.timeScale().setVisibleLogicalRange({ from: r.from + d, to: r.to + d })
+}
+function resetView() {
+  chart.priceScale('right').applyOptions({ autoScale: true })
+  showLatest(SPAN)
+}
+navFloat.addEventListener('click', (e) => {
+  const n = (e.target as HTMLElement).closest<HTMLElement>('[data-n]')?.dataset.n
+  if (n === 'out') zoomBy(1.25)
+  else if (n === 'in') zoomBy(0.8)
+  else if (n === 'left') scrollBars(-0.25)
+  else if (n === 'right') scrollBars(0.25)
+  else if (n === 'reset') resetView()
+})
+
+// data window: every value of the candle under the cursor, like TradingView's side panel
+const dataWin = $('data-win')
+const DW_KEY = 'rc.v1.dataWindow'
+let dwIdx = -1
+function setDataWin(on: boolean) {
+  save(DW_KEY, on || null)
+  dataWin.hidden = !on
+  if (on) updateDataWin(dwIdx)
+}
+function updateDataWin(i: number) {
+  dwIdx = i
+  if (dataWin.hidden || !shown.length) return
+  const k = i < 0 || i >= shown.length ? shown.length - 1 : i
+  const b = shown[k]
+  const prev = shown[k - 1]
+  const chg = prev ? b.close - prev.close : b.close - b.open
+  const pct = (chg / (prev ? prev.close : b.open)) * 100
+  const wall = displayTime(b.time)
+  const when = hideTime() ? '' : hideDate() ? (tf === 'D1' ? '' : formatWall(wall).slice(11)) : formatWall(wall, tf !== 'D1')
+  const row = (l: string, v: string, c = '') => `<div class="dw-r"><span>${escH(l)}</span><b${c ? ` style="color:${c}"` : ''}>${escH(v)}</b></div>`
+  const cls = chg >= 0 ? look.up : look.down
+  let h = `<div class="dw-h"><b>${escH(duelBars ? 'DUEL' : manifest.symbol)} ${tf}</b><button type="button" class="dw-x" aria-label="Close data window">×</button></div>`
+  if (when) h += row('Time', when)
+  h += row('Open', fmt(b.open)) + row('High', fmt(b.high)) + row('Low', fmt(b.low)) + row('Close', fmt(b.close), cls)
+  h += row('Change', `${chg >= 0 ? '+' : ''}${fmt(chg)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`, cls)
+  h += row('Range', fmt(b.high - b.low)) + row('Volume', b.volume.toLocaleString('en-US'))
+  if (!duelBars && b.spread) h += row('Spread', fmt(b.spread))
+  const cv = cmpVals.get(b.time)
+  if (cmp && cv !== undefined) h += `<div class="dw-g">Compare</div>` + row(cmp.sym, cv.toFixed(cmp.digits), CMP_COLOR)
+  for (const g of indicators.dataRows(k)) {
+    h += `<div class="dw-g">${escH(g.name)}</div>`
+    for (const [l, v, c] of g.vals) h += row(l || 'Value', v, c)
+  }
+  dataWin.innerHTML = h
+}
+dataWin.addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('.dw-x')) setDataWin(false)
+})
+const dwBtn = $('dw-btn')
+dwBtn.addEventListener('click', () => setDataWin(!!dataWin.hidden))
+new MutationObserver(() => dwBtn.setAttribute('aria-pressed', String(!dataWin.hidden))).observe(dataWin, { attributes: true, attributeFilter: ['hidden'] })
+dataWin.hidden = !load<boolean>(DW_KEY, false)
+
+// range presets under the chart: 1D in M1 ... 5Y in D1, counted back from the newest candle shown
+const RANGES: [string, number, TF, string][] = [
+  ['1D', 86400, 'M1', '1 day in 1 minute candles'],
+  ['5D', 5 * 86400, 'M5', '5 days in 5 minute candles'],
+  ['1M', 30 * 86400, 'M30', '1 month in 30 minute candles'],
+  ['3M', 91 * 86400, 'H1', '3 months in 1 hour candles'],
+  ['6M', 182 * 86400, 'H4', '6 months in 4 hour candles'],
+  ['1Y', 365 * 86400, 'D1', '1 year in daily candles'],
+  ['5Y', 5 * 365 * 86400, 'D1', '5 years in daily candles'],
+]
+const rangesEl = Object.assign(document.createElement('div'), { className: 'ranges' })
+rangesEl.setAttribute('role', 'group')
+rangesEl.setAttribute('aria-label', 'Date range')
+rangesEl.innerHTML = RANGES.map(([l, , , t]) => `<button type="button" data-rg="${l}" title="${t}">${l}</button>`).join('')
+statusEl.prepend(rangesEl)
+rangesEl.addEventListener('click', (e) => {
+  const l = (e.target as HTMLElement).closest<HTMLElement>('[data-rg]')?.dataset.rg
+  const r = RANGES.find((x) => x[0] === l)
+  if (r) void showRange(r[1], r[2])
+})
+async function showRange(sec: number, t: TF) {
+  if (duelBars) return
+  if (t !== tf) await switchTF(t)
+  else if (!replay && !store.atLatest) await goLatest()
+  const last = shown[shown.length - 1]
+  if (!last) return
+  const from = last.time - sec
+  if (store.bars[0] && store.bars[0].time > from && store.canLeft) {
+    await withBusy(async () => {
+      let added = 0
+      for (let k = 0; k < 40 && store.canLeft && store.bars[0].time > from; k++) added += await store.extendLeft()
+      if (added) render()
+    })
+  }
+  let i = shown.findIndex((b) => b.time >= from)
+  if (i < 0) i = 0
+  chart.timeScale().setVisibleLogicalRange({ from: i, to: shown.length - 1 + look.rightOffset })
+}
+
+// fullscreen + snapshot
+const fsBtn = $('fs-btn')
+fsBtn.addEventListener('click', () => {
+  if (document.fullscreenElement) void document.exitFullscreen()
+  else void document.documentElement.requestFullscreen?.().catch(() => toast('Fullscreen is not allowed here', 'bad'))
+})
+document.addEventListener('fullscreenchange', () => {
+  const on = !!document.fullscreenElement
+  fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen'
+  fsBtn.setAttribute('aria-label', fsBtn.title)
+  fsBtn.setAttribute('aria-pressed', String(on))
+})
+function shotBlob(): Promise<Blob | null> {
+  return new Promise((res) => chart.takeScreenshot().toBlob((b) => res(b), 'image/png'))
+}
+function downloadShot(b: Blob) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(b), download: shotName() })
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+}
+function shotName() {
+  const last = shown[shown.length - 1]
+  const when = last && !hideDate() ? formatWall(displayTime(last.time)).slice(0, 10) : 'chart'
+  return `${duelBars ? 'duel' : manifest.symbol}-${tf}-${when}.png`
+}
+$('shot-btn').addEventListener('click', (e) => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  openMenu(r.left, r.bottom + 4, [
+    {
+      label: 'Download image',
+      act: () => void shotBlob().then((b) => b && downloadShot(b)),
+    },
+    {
+      label: 'Copy image',
+      act: () =>
+        void shotBlob()
+          .then((b) => b && navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]))
+          .then(() => toast('Chart image copied'))
+          .catch(() => toast('Copy did not work here. Use Download image.', 'bad')),
+    },
+  ])
+})
+
+// compare: another pair's close on its own overlay scale (no axis: a left axis would shift the plot,
+// and drawings, orders and the replay picker all measure from the chart's left edge)
+const CMP_COLOR = '#f5a623'
+let cmp: { sym: string; m: Manifest; digits: number } | null = null
+let cmpKey = ''
+const cmpVals = new Map<number, number>()
+const cmpLine = chart.addSeries(LineSeries, {
+  priceScaleId: 'cmp',
+  color: CMP_COLOR,
+  lineWidth: 2,
+  priceLineVisible: false,
+  lastValueVisible: false,
+  crosshairMarkerVisible: false,
+  visible: false,
+})
+async function setCompare(sym: string | null) {
+  if (!sym) cmp = null
+  else {
+    const info = symbolList.find((x) => x.symbol === sym)
+    const m = await withBusy(() => loadManifest(sym))
+    if (!m || !info) return
+    cmp = { sym, m, digits: info.digits }
+    cmpLine.applyOptions({ priceFormat: { type: 'price', precision: info.digits, minMove: 10 ** -info.digits } })
+  }
+  cmpKey = ''
+  cmpVals.clear()
+  cmpLine.applyOptions({ visible: !!cmp, title: cmp?.sym ?? '' })
+  chart.priceScale('cmp').applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } })
+  if (!cmp) cmpLine.setData([])
+  void syncCompare()
+  updateLegend()
+}
+async function syncCompare() {
+  if (!cmp || duelBars || !shown.length) return
+  const from = shown[0].time
+  const to = shown[shown.length - 1].time + 1 // never past the newest candle shown (replay)
+  const key = `${cmp.sym}|${tf}|${zone}|${from}|${to}`
+  if (key === cmpKey) return
+  cmpKey = key
+  const bars = await loadRange(cmp.m, tf, from, to).catch((): Bar[] => [])
+  if (key !== cmpKey) return
+  cmpVals.clear()
+  for (const b of bars) cmpVals.set(b.time, b.close)
+  const data: { time: Time; value: number }[] = []
+  for (let i = 0; i < shown.length; i++) {
+    const v = cmpVals.get(shown[i].time)
+    if (v !== undefined) data.push({ time: shownTimes[i], value: v })
+  }
+  cmpLine.setData(data)
+  updateLegend()
+}
+$('cmp-btn').addEventListener('click', (e) => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const others = symbolList.filter((x) => x.symbol !== current().symbol)
+  openMenu(r.left, r.bottom + 4, [
+    ...others.map((x) => ({ label: `${x.symbol} · ${x.label}`, hint: cmp?.sym === x.symbol ? 'on' : '', act: () => void setCompare(x.symbol) })),
+    ...(cmp ? (['sep', { label: 'Remove compare', act: () => void setCompare(null) }] as MenuItem[]) : []),
+    ...(others.length ? [] : [{ label: 'No other pair has data', disabled: true, act: () => {} }]),
+  ])
+})
+
 /** Load neighbouring chunks when the user scrolls near the edge of what is loaded. */
 function onRangeChange(r: LogicalRange | null) {
+  syncToLatest(r)
   // the chosen line follows scroll/zoom (again next frame, once the new coordinates are drawn)
   if (picking) {
     syncPick()
@@ -1449,6 +1723,7 @@ function syncPlayButton() {
 function setPicking(on: boolean, at: number | null = null) {
   picking = on
   pickTime = on ? at : null
+  pickHoverX = null
   pickDragging = false
   pickBar.hidden = !on
   pickLine.hidden = true
@@ -1466,26 +1741,31 @@ function indexAtX(x: number): number | null {
 }
 const pickIndex = () => (pickTime === null ? null : Math.floor(store.indexOfTime(pickTime) + 1e-6))
 
+/** dim from half a candle after x to the right edge of the plot (x null: nothing dimmed) */
+function dimFrom(x: number | null) {
+  const w = chart.timeScale().width()
+  const from = x === null ? w : Math.max(0, x + chart.timeScale().options().barSpacing / 2)
+  pickDim.hidden = from >= w
+  pickDim.style.left = `${from}px`
+  pickDim.style.width = `${Math.max(0, w - from)}px`
+}
+
 /** where the chosen line, the dimmed future and the bar text are */
 function syncPick() {
   const i = picking ? pickIndex() : null
   const w = chart.timeScale().width()
   const x = i === null ? null : chart.timeScale().logicalToCoordinate(i as Logical)
   pickMark.hidden = x === null || x < 0 || x > w
-  // dim from half a candle after the chosen one to the right edge of the plot
-  const from = x === null ? w : Math.max(0, x + chart.timeScale().options().barSpacing / 2)
-  pickDim.hidden = from >= w
+  dimFrom(pickHoverX ?? x)
   if (x !== null) {
     pickMark.style.left = `${x}px`
     pickMark.firstElementChild!.textContent = candleLabel(store.bars[i!]?.time ?? pickTime!)
-    pickDim.style.left = `${from}px`
-    pickDim.style.width = `${w - from}px`
   }
   pickStartBtn.hidden = pickTime === null
   pickMsg.innerHTML =
     pickTime === null
-      ? '<b>Choose a start point:</b> click a candle. <small>Candles after it are hidden.</small>'
-      : `Start from <b>${candleLabel(pickTime)}</b> <small>· drag the line or use ← → to adjust</small>`
+      ? '<b>Click a candle</b> to start there. <small>Drag to scroll the chart. Candles after the cursor are hidden.</small>'
+      : `Start from <b>${candleLabel(pickTime)}</b> <small>· drag the line or use ← →, or click any candle to start there</small>`
 }
 
 function placePick(i: number) {
@@ -1661,21 +1941,35 @@ function buildReplayControls() {
     if (act === 'cancel') setPicking(false)
   })
 
-  // choose the start candle: capture phase on the wrapper runs before chart and drawing handlers.
-  // Press = put the line there, drag = move it; nothing starts until "Mulai replay" / Enter.
+  // choose the start candle, as in TradingView: the line and the dimmed future follow the cursor,
+  // dragging scrolls the chart, a click starts the replay at that candle.
+  // A line set by Random, the arrows or the context menu can be dragged and confirmed with Start / Enter.
+  // Capture phase on the wrapper runs before chart and drawing handlers.
   const plotX = (e: PointerEvent) => e.clientX - chartEl.getBoundingClientRect().left
+  /** is the pointer on the chosen line: a few px either side, wider for fingers */
+  const onPickLine = (e: PointerEvent) => {
+    const i = pickIndex()
+    const x = i === null ? null : chart.timeScale().logicalToCoordinate(i as Logical)
+    if ((e.target as HTMLElement).closest('.pick-mark')) return true
+    return x !== null && Math.abs(plotX(e) - x) <= (e.pointerType === 'mouse' ? 7 : 18)
+  }
+  /** a press that is not on the line: a click if it stays put, a chart scroll if it moves */
+  let press: { x: number; y: number; id: number } | null = null
   chartWrap.addEventListener(
     'pointerdown',
     (e) => {
       if (lineEditor.owns(e.target)) return
       if (!picking || e.button !== 0 || (e.target as HTMLElement).closest('.pick-bar, .legend-stack')) return
-      const i = indexAtX(plotX(e))
-      if (i === null) return
-      e.stopPropagation()
-      e.preventDefault()
-      pickDragging = true
-      chartWrap.setPointerCapture(e.pointerId)
-      placePick(i)
+      if (indexAtX(plotX(e)) === null) return
+      if (pickTime !== null && onPickLine(e)) {
+        e.stopPropagation()
+        e.preventDefault()
+        pickDragging = true
+        chartWrap.setPointerCapture(e.pointerId)
+        return
+      }
+      // let the chart have it, so it can scroll
+      press = { x: e.clientX, y: e.clientY, id: e.pointerId }
     },
     true,
   )
@@ -1688,20 +1982,40 @@ function buildReplayControls() {
         e.stopPropagation()
         if (i !== null) placePick(i)
       }
-      // hover line snaps to the candle under the cursor and shows its time
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5) press = null
+      const near = !pickDragging && pickTime !== null && e.pointerType === 'mouse' && onPickLine(e)
+      chartWrap.classList.toggle('pick-near', near || pickDragging)
+      // hover line snaps to the candle under the cursor and shows its time; the future after it is dimmed
       const x = i === null ? null : chart.timeScale().logicalToCoordinate(i as Logical)
-      pickLine.hidden = x === null || pickDragging || e.pointerType === 'touch'
-      if (x !== null) {
+      const hover = x !== null && !pickDragging && !near && e.pointerType !== 'touch'
+      pickLine.hidden = !hover
+      pickHoverX = hover ? x : null
+      if (hover) {
         pickLine.style.left = `${x}px`
         pickLine.firstElementChild!.textContent = candleLabel(store.bars[i!].time)
       }
+      syncPick()
     },
     true,
   )
-  const endDrag = () => (pickDragging = false)
+  const endDrag = (e: PointerEvent) => {
+    const click = press && press.id === e.pointerId && e.type === 'pointerup'
+    press = null
+    pickDragging = false
+    if (!picking || !click) return
+    const i = indexAtX(plotX(e))
+    const b = i === null ? null : store.bars[i]
+    // start at the end of the clicked candle: it is the last one shown
+    if (b) void startReplay(b.time + store.tfSec - 1)
+  }
   chartWrap.addEventListener('pointerup', endDrag)
   chartWrap.addEventListener('pointercancel', endDrag)
-  chartWrap.addEventListener('pointerleave', () => (pickLine.hidden = true))
+  chartWrap.addEventListener('pointerleave', () => {
+    pickLine.hidden = true
+    chartWrap.classList.remove('pick-near')
+    pickHoverX = null
+    if (picking) syncPick()
+  })
 
   replayBar.addEventListener('click', (e) => {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-r]')?.dataset.r
@@ -1741,6 +2055,7 @@ function buildReplayControls() {
   window.addEventListener('keydown', (e) => {
     const tag = (e.target as HTMLElement | null)?.tagName
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+    if (e.altKey) return // Alt+Shift+→ is "scroll to the newest candle", handled below
     if (picking) {
       if (e.key === 'Escape') setPicking(false)
       else if (e.key === 'Enter') {
@@ -1912,6 +2227,14 @@ function buildControls() {
   })
 
   $('latest').addEventListener('click', () => void goLatest())
+  toLatest.addEventListener('click', () => void goLatest())
+  addEventListener('keydown', (e) => {
+    if (!(e.altKey && e.shiftKey && e.key === 'ArrowRight')) return
+    const tag = (e.target as HTMLElement | null)?.tagName
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+    e.preventDefault()
+    void goLatest()
+  })
   $('cs-btn').addEventListener('click', openChartSettings)
 
   buildContextMenu()
@@ -1920,6 +2243,7 @@ function buildControls() {
     updateLegend(p)
     const i = p.logical !== undefined && p.point ? Math.round(p.logical) : shown.length - 1
     indicators.legend(Math.min(Math.max(i, 0), shown.length - 1))
+    updateDataWin(p.logical !== undefined && p.point ? i : -1)
   })
 
   const indBtn = $('ind-btn')
@@ -1978,6 +2302,9 @@ function buildControls() {
           ]),
       ...(duelHard && duelBars ? [] : zoneItems()),
       'sep',
+      { label: 'Data window', hint: dataWin.hidden ? '' : 'on', act: () => setDataWin(!!dataWin.hidden) },
+      { label: 'Snapshot: download image', act: () => void shotBlob().then((b) => b && downloadShot(b)) },
+      { label: document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen', act: () => fsBtn.click() },
       { label: 'Chart settings…', act: openChartSettings },
     ])
   })
@@ -2037,6 +2364,7 @@ async function boot() {
       return
     }
     buildSymbolPicker(list)
+    symbolList = list
     manifest = await loadManifest(current().symbol)
   } catch {
     showOverlay(
@@ -2081,3 +2409,6 @@ async function boot() {
 }
 
 void boot()
+
+// dev only: poke at the chart from the console
+if (import.meta.env.DEV) Object.assign(window, { __rc: { chart, cmpLine, drawings } })
