@@ -48,6 +48,9 @@ const rows = db
 
 const update = db.prepare('UPDATE duel_decisions SET entry = ?, exit = ?, exit_time = ?, reason = ?, r = ?, path = ? WHERE duel_id = ? AND round_no = ? AND user_id = ?')
 let changed = 0
+const kept: string[] = []
+if (!dry) db.exec('BEGIN')
+try {
 for (const x of rows) {
   const m = markets.of(x.symbol)
   const m1 = flat(await m.bars('M1', x.cut_time - 5 * DAY, x.cut_time + 1))
@@ -59,7 +62,14 @@ for (const x of rows) {
   const fut = flat(await m.bars('M1', x.cut_time + 1, x.cut_time + x.run_minutes * 60 * 2 + 3600)).slice(0, x.run_minutes)
   const type = x.order_type ?? 'market'
   const dec: Decision = { side: x.side, type, price: type === 'market' ? null : x.order_price, sl: x.sl, tp: x.tp }
-  const o = runDecision(m1[i], fut, dec)
+  let o: ReturnType<typeof runDecision>
+  try {
+    o = runDecision(m1[i], fut, dec)
+  } catch (e) {
+    // an order that was valid with the spread can be invalid without it (a buy limit just under the Ask): keep its old result
+    kept.push(`duel ${x.duel_id} round ${x.round_no} user ${x.user_id} ${x.symbol} ${x.side} ${type}: ${(e as Error).message} (kept ${x.reason} ${x.r}R)`)
+    continue
+  }
   if (o.r !== x.r || o.reason !== x.reason) {
     changed++
     console.log(`duel ${x.duel_id} round ${x.round_no} user ${x.user_id} ${x.symbol} ${x.side}: ${x.reason} ${x.r}R -> ${o.reason} ${o.r}R`)
@@ -72,5 +82,11 @@ if (!dry) {
   db.exec(`UPDATE duel_players SET total_r = (
     SELECT ROUND(COALESCE(SUM(x.r), 0), 3) FROM duel_decisions x WHERE x.duel_id = duel_players.duel_id AND x.user_id = duel_players.user_id
   ) WHERE finished_at IS NOT NULL`)
+  db.exec('COMMIT')
 }
-console.log(`${rows.length} trades checked, ${changed} with a new result${dry ? ' (dry run, nothing written)' : ''}`)
+} catch (e) {
+  if (!dry) db.exec('ROLLBACK')
+  throw e
+}
+for (const k of kept) console.log('kept', k)
+console.log(`${rows.length} trades checked, ${changed} with a new result, ${kept.length} kept${dry ? ' (dry run, nothing written)' : ''}`)
