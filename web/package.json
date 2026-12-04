@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-transform-types --no-warnings src/engine/account.test.mts && node --experimental-transform-types --no-warnings src/backtest/backtest.test.mts && node --experimental-transform-types --no-warnings src/engine/duel.test.mts && node --experimental-transform-types --no-warnings src/engine/insights.test.mts && node --experimental-transform-types --no-warnings src/engine/orderlines.test.mts && node --experimental-transform-types --no-warnings src/engine/rpath.test.mts && node --experimental-transform-types --no-warnings src/engine/workspace.test.mts && node --experimental-transform-types --no-warnings src/engine/trial.test.mts"
+    "test": "node --experimental-transform-types --no-warnings src/engine/account.test.mts && node --experimental-transform-types --no-warnings src/backtest/backtest.test.mts && node --experimental-transform-types --no-warnings src/engine/duel.test.mts && node --experimental-transform-types --no-warnings src/engine/insights.test.mts && node --experimental-transform-types --no-warnings src/engine/orderlines.test.mts && node --experimental-transform-types --no-warnings src/engine/rpath.test.mts && node --experimental-transform-types --no-warnings src/engine/workspace.test.mts && node --experimental-transform-types --no-warnings src/engine/trial.test.mts && node --experimental-transform-types --no-warnings src/engine/lesson.test.mts"
   },
   "dependencies": {
     "fzstd": "^0.1.1",
