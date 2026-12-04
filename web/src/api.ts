@@ -256,6 +256,8 @@ export interface StartWait {
   round: number
   rounds: number
   opponent: string | null
+  /** in the random-opponent queue: anyone who looks for an opponent with these settings can land here */
+  matching?: true
 }
 /** sync duel: you locked in, the result runs once your opponent decided */
 export interface DecideWait {
@@ -286,6 +288,8 @@ export interface DecideResult {
 
 export const duelApi = {
   create: (p: DuelParams) => call<{ code: string }>('POST', '/duels', p),
+  /** random opponent: joins someone waiting with the same rounds and time, or queues a new duel */
+  match: (p: { rounds: number; analysisSec: number }) => call<{ code: string; matched: boolean }>('POST', '/duels/match', p),
   list: () => call<{ items: DuelListItem[] }>('GET', '/duels'),
   get: (code: string) => call<DuelDetail>('GET', `/duels/${encodeURIComponent(code)}`),
   join: (code: string) => call<{ ok: true }>('POST', `/duels/${encodeURIComponent(code)}/join`),

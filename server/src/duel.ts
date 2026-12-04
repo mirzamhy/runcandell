@@ -36,7 +36,9 @@ import { instrument } from '../../web/src/instruments.ts'
 /** seconds of network slack on top of the analysis timer */
 export const GRACE = 5
 /** once your opponent has locked in, you have at most this many seconds left */
-export const OPPONENT_CUT = 30
+export /** a queued duel can be matched while its creator polled the lobby within this many seconds */
+const MATCH_FRESH = 15
+const OPPONENT_CUT = 30
 const DAY = 86400
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 /** timeframes a finished round can be reviewed in, and how many candles before the cut each shows */
@@ -57,6 +59,9 @@ interface DuelRow {
   created_at: number
   /** 1 = rounds start together and run together (duels against an opponent made after that rule) */
   sync: number
+  /** 1 = in the random-opponent queue */
+  public: number
+  seen_at: number | null
 }
 interface RoundRow {
   round_no: number
@@ -252,36 +257,89 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
 
   // ---------- routes ----------
 
-  app.post('/api/duels', async (c) => {
-    const b = await json(c)
-    const mode = pick(b.mode, ['solo', 'async'] as const, 'Mode')
-    const rounds = pick(b.rounds, [1, 3, 5, 7, 10] as const, 'Round count')
-    // analysis modes: Kilat 60 s, Normal 180 s, Mendalam 600 s (older values still accepted)
-    const analysisSec = pick(b.analysisSec, [30, 60, 90, 120, 180, 300, 600] as const, 'Analysis time')
-    // the result always runs one day after the decision, the same for everyone
-    const runMinutes = b.runMinutes === undefined ? 1440 : pick(b.runMinutes, [30, 60, 90, 120, 240, 1440] as const, 'Run window')
-    const hardcore = b.hardcore === true
+  const ROUND_COUNTS = [1, 3, 5, 7, 10] as const
+  // analysis modes: Kilat 60 s, Normal 180 s, Mendalam 600 s (older values still accepted)
+  const ANALYSIS = [30, 60, 90, 120, 180, 300, 600] as const
+
+  interface NewDuel {
+    mode: 'solo' | 'async'
+    rounds: number
+    analysisSec: number
+    runMinutes: number
+    hardcore: boolean
+    pair: string
+    public: boolean
+  }
+  const createDuel = async (userId: number, o: NewDuel) => {
     const src = needSource()
     const available = await src.symbols()
-    const pair = b.pair === undefined || b.pair === 'random' ? 'random' : pick(b.pair, available, 'Pair')
-    const chosen = await pickRounds(src, pair === 'random' ? available : [pair], rounds, runMinutes)
+    const chosen = await pickRounds(src, o.pair === 'random' ? available : [o.pair], o.rounds, o.runMinutes)
     let code = ''
     for (let i = 0; i < 8; i++) code += CODE_CHARS[randomInt(0, CODE_CHARS.length)]
-    const user = c.get('user')
     db.exec('BEGIN')
     try {
       const r = db
-        .prepare("INSERT INTO duels (code, mode, rounds, analysis_sec, run_minutes, hardcore, pair, status, created_by, created_at, sync) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)")
-        .run(code, mode, rounds, analysisSec, runMinutes, hardcore ? 1 : 0, pair, user.id, now(), mode === 'async' ? 1 : 0)
+        .prepare(
+          "INSERT INTO duels (code, mode, rounds, analysis_sec, run_minutes, hardcore, pair, status, created_by, created_at, sync, public, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
+        )
+        .run(code, o.mode, o.rounds, o.analysisSec, o.runMinutes, o.hardcore ? 1 : 0, o.pair, userId, now(), o.mode === 'async' ? 1 : 0, o.public ? 1 : 0, o.public ? now() : null)
       const id = Number(r.lastInsertRowid)
       chosen.forEach((x, i) => db.prepare('INSERT INTO duel_rounds (duel_id, round_no, cut_time, k, symbol) VALUES (?, ?, ?, ?, ?)').run(id, i + 1, x.cut, x.k, x.symbol))
-      db.prepare('INSERT INTO duel_players (duel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, user.id, now())
+      db.prepare('INSERT INTO duel_players (duel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, userId, now())
       db.exec('COMMIT')
     } catch (e) {
       db.exec('ROLLBACK')
       throw e
     }
+    return code
+  }
+
+  app.post('/api/duels', async (c) => {
+    const b = await json(c)
+    const mode = pick(b.mode, ['solo', 'async'] as const, 'Mode')
+    const rounds = pick(b.rounds, ROUND_COUNTS, 'Round count')
+    const analysisSec = pick(b.analysisSec, ANALYSIS, 'Analysis time')
+    // the result always runs one day after the decision, the same for everyone
+    const runMinutes = b.runMinutes === undefined ? 1440 : pick(b.runMinutes, [30, 60, 90, 120, 240, 1440] as const, 'Run window')
+    const available = await needSource().symbols()
+    const pair = b.pair === undefined || b.pair === 'random' ? 'random' : pick(b.pair, available, 'Pair')
+    const code = await createDuel(c.get('user').id, { mode, rounds, analysisSec, runMinutes, hardcore: b.hardcore === true, pair, public: false })
     return c.json({ code }, 201)
+  })
+
+  /**
+   * Random opponent: join the oldest queued duel with the same rounds and time whose creator is in its lobby
+   * right now (seen within MATCH_FRESH seconds), or else put a new duel in the queue and wait there.
+   * Queued duels are ordinary sync duels, so the invite code still works for them.
+   */
+  app.post('/api/duels/match', async (c) => {
+    const b = await json(c)
+    const rounds = pick(b.rounds, ROUND_COUNTS, 'Round count')
+    const analysisSec = pick(b.analysisSec, ANALYSIS, 'Analysis time')
+    const user = c.get('user')
+    const open = (mine: boolean) =>
+      db
+        .prepare(
+          `SELECT d.* FROM duels d WHERE d.public = 1 AND d.status = 'open' AND d.rounds = ? AND d.analysis_sec = ?
+             AND ${mine ? 'd.created_by = ?' : 'd.created_by <> ? AND d.seen_at >= ?'}
+             AND (SELECT COUNT(*) FROM duel_players p WHERE p.duel_id = d.id) = 1
+           ORDER BY d.created_at LIMIT 1`,
+        )
+        .get(...(mine ? [rounds, analysisSec, user.id] : [rounds, analysisSec, user.id, now() - MATCH_FRESH])) as DuelRow | undefined
+    const other = open(false)
+    if (other) {
+      db.prepare('INSERT INTO duel_players (duel_id, user_id, joined_at) VALUES (?, ?, ?)').run(other.id, user.id, now())
+      db.prepare('UPDATE duels SET public = 0 WHERE id = ?').run(other.id)
+      return c.json({ code: other.code, matched: true })
+    }
+    // already waiting in the queue with these settings: back to that one
+    const own = open(true)
+    if (own) {
+      db.prepare('UPDATE duels SET seen_at = ? WHERE id = ?').run(now(), own.id)
+      return c.json({ code: own.code, matched: false })
+    }
+    const code = await createDuel(user.id, { mode: 'async', rounds, analysisSec, runMinutes: 1440, hardcore: false, pair: 'random', public: true })
+    return c.json({ code, matched: false }, 201)
   })
 
   app.get('/api/duels', (c) => {
@@ -397,7 +455,11 @@ export function mountDuels(app: Hono<Env>, db: DatabaseSync, source: MarketSourc
         db.prepare('UPDATE duel_rounds SET started_at = ? WHERE duel_id = ? AND round_no = ? AND started_at IS NULL').run(now(), d.id, n)
         r = roundOf(d.id, n)
       }
-      if (r.started_at === null) return c.json({ waiting: opp ? 'ready' : 'join', round: n, rounds: d.rounds, opponent: opp?.nickname ?? null })
+      if (r.started_at === null) {
+        // a queued duel stays matchable only while its creator sits in this lobby
+        if (!opp && d.public) db.prepare('UPDATE duels SET seen_at = ? WHERE id = ?').run(now(), d.id)
+        return c.json({ waiting: opp ? 'ready' : 'join', round: n, rounds: d.rounds, opponent: opp?.nickname ?? null, ...(!opp && d.public ? { matching: true } : {}) })
+      }
     }
     const { m1, cut, norm } = await cutContext(m, r)
     const bars: Partial<Record<TF, Bar[]>> = {}

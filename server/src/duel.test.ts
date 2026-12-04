@@ -390,3 +390,40 @@ test('shared card: upload signed in, public page with the card as link banner', 
   assert.match(img.headers.get('cache-control')!, /immutable/)
   assert.equal((await anon('GET', '/s/nope')).status, 302, 'unknown card goes home')
 })
+
+test('random opponent: queue, match only while the creator is in the lobby, same settings only', async () => {
+  const { client, tick } = setup()
+  const [a, b, c, e] = [client(), client(), client(), client()]
+  await a('POST', '/api/auth/guest', { nickname: 'alice' })
+  await b('POST', '/api/auth/guest', { nickname: 'bob' })
+  await c('POST', '/api/auth/guest', { nickname: 'carol' })
+  await e('POST', '/api/auth/guest', { nickname: 'erin' })
+  const Q = { rounds: 3, analysisSec: 60 }
+
+  const qa = (await a('POST', '/api/duels/match', Q)).body
+  assert.equal(qa.matched, false, 'nobody waiting: alice is queued')
+  assert.equal((await a('POST', '/api/duels/match', Q)).body.code, qa.code, 'asking again keeps the same queued duel')
+  const lobby = (await a('POST', `/api/duels/${qa.code}/rounds/1/start`)).body
+  assert.equal(lobby.waiting, 'join')
+  assert.equal(lobby.matching, true)
+
+  const other = (await e('POST', '/api/duels/match', { rounds: 5, analysisSec: 60 })).body
+  assert.notEqual(other.code, qa.code, 'other settings do not match')
+  assert.equal(other.matched, false)
+
+  tick(60)
+  const stale = (await b('POST', '/api/duels/match', Q)).body
+  assert.equal(stale.matched, false, 'alice left the lobby a minute ago: bob is queued instead')
+  assert.notEqual(stale.code, qa.code)
+
+  await a('POST', `/api/duels/${qa.code}/rounds/1/start`) // alice is back in her lobby
+  // bob's own queue is older but he is not in its lobby; carol gets the fresh one (alice)
+  const hit = (await c('POST', '/api/duels/match', Q)).body
+  assert.equal(hit.matched, true)
+  assert.equal(hit.code, qa.code)
+  const d = (await c('GET', `/api/duels/${qa.code}`)).body
+  assert.equal(d.member, true)
+  assert.deepEqual(d.players.map((p: { nickname: string }) => p.nickname).sort(), ['alice', 'carol'])
+  assert.equal((await a('POST', `/api/duels/${qa.code}/rounds/1/start`)).body.waiting, 'ready', 'alice now waits for carol to be ready')
+  assert.equal((await e('POST', '/api/duels/match', Q)).body.code !== qa.code, true, 'a full duel leaves the queue')
+})

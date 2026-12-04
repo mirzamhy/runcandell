@@ -113,34 +113,59 @@ export function bindJoin(root: ParentNode) {
 
 // ---------- create a duel ----------
 
-const seg = (name: string, label: string, items: [string, string][], def: string) =>
-  `<div class="opt"><span id="l-${name}">${label}</span><span class="seg" role="radiogroup" aria-labelledby="l-${name}">${items
+const seg = (name: string, label: string, items: [string, string][], def: string, attr = '') =>
+  `<div class="opt"${attr}><span id="l-${name}">${label}</span><span class="seg" role="radiogroup" aria-labelledby="l-${name}">${items
     .map(([v, t]) => `<label><input type="radio" name="${name}" value="${v}"${v === def ? ' checked' : ''} />${t}</label>`)
     .join('')}</span></div>`
 
 /** The violet card: short on the dashboard, with every choice in the lobby. */
 export function createCard(full: boolean) {
   const opts = [
-    seg('mode', 'Opponent', full ? [['solo', 'Solo'], ['async', 'Friend with a code']] : [['solo', 'Solo'], ['async', 'Friend']], 'solo'),
-    full ? seg('pair', 'Market', [['random', 'Random'], ...SYMBOL_LIST.map((s): [string, string] => [s, s])], 'random') : '',
+    seg('mode', 'Opponent', full ? [['solo', 'Solo'], ['match', 'Random player'], ['async', 'Friend with a code']] : [['solo', 'Solo'], ['match', 'Random'], ['async', 'Friend']], 'solo'),
+    full ? seg('pair', 'Market', [['random', 'Random'], ...SYMBOL_LIST.map((s): [string, string] => [s, s])], 'random', ' data-own') : '',
     seg('rounds', 'Rounds', ['1', '3', '5', '7', '10'].map((x): [string, string] => [x, x]), '5'),
     seg('analysisSec', 'Time', [['60', '1 min'], ['180', '3 min'], ['600', '10 min']], '180'),
-    full ? seg('hardcore', 'Time of day', [['', 'Shown'], ['1', 'Hidden (hardcore)']], '') : '',
+    full ? seg('hardcore', 'Time of day', [['', 'Shown'], ['1', 'Hidden (hardcore)']], '', ' data-own') : '',
   ].join('')
   return `<form class="duel panel card ${full ? 'mk' : 'c4'}" data-create>
     <img class="art" src="/art/mask.webp" alt="" />
     ${full ? `<div class="mkf"><h2>Create a duel</h2>${opts}` : `<h2>Start a duel</h2><p>Date and real price stay hidden until you decide.</p><div class="opts">${opts}`}
-      <button class="btn">Create duel</button></div>
+      <button class="btn">${CREATE_LABEL}</button></div>
   </form>`
 }
 
+const CREATE_LABEL = 'Create duel'
+const MATCH_LABEL = 'Find an opponent'
+
 export function bindCreate(root: ParentNode) {
-  root.querySelector<HTMLFormElement>('[data-create]')!.addEventListener('submit', async (e) => {
+  const form = root.querySelector<HTMLFormElement>('[data-create]')!
+  // random opponent: market and time of day come from whoever queued first, so those choices step aside
+  const sync = () => {
+    const match = new FormData(form).get('mode') === 'match'
+    form.querySelectorAll<HTMLElement>('[data-own]').forEach((el) => (el.hidden = match))
+    form.querySelector('button')!.textContent = match ? MATCH_LABEL : CREATE_LABEL
+  }
+  form.addEventListener('change', sync)
+  sync()
+  form.addEventListener('submit', async (e) => {
     e.preventDefault()
     const f = e.currentTarget as HTMLFormElement
     const btn = f.querySelector('button')!
     const d = new FormData(f)
     btn.disabled = true
+    if (d.get('mode') === 'match') {
+      btn.textContent = 'Looking for an opponent…'
+      try {
+        const { code } = await duelApi.match({ rounds: Number(d.get('rounds')), analysisSec: Number(d.get('analysisSec')) })
+        // straight to round 1: its lobby waits for (or meets) the opponent
+        location.href = playUrl(code, 1)
+      } catch (err) {
+        toast((err as Error).message)
+        btn.disabled = false
+        sync()
+      }
+      return
+    }
     btn.textContent = 'Picking chart slices…'
     try {
       const { code } = await duelApi.create({
@@ -154,7 +179,7 @@ export function bindCreate(root: ParentNode) {
     } catch (err) {
       toast((err as Error).message)
       btn.disabled = false
-      btn.textContent = 'Create duel'
+      sync()
     }
   })
 }

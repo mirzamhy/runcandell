@@ -159,6 +159,11 @@ const MIGRATIONS = [
   );
   CREATE INDEX shares_user ON shares(user_id, created_at);
   `,
+  // random opponent: a duel waiting in the public queue (public = 1); seen_at = last time its creator was in the lobby
+  `
+  ALTER TABLE duels ADD COLUMN public INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE duels ADD COLUMN seen_at INTEGER;
+  `,
 ]
 
 export function openDb(path: string): DatabaseSync {
