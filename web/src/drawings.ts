@@ -943,9 +943,14 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     }
     this.drawings.push(d)
     this.draft = null
-    if (!this.stayInMode || d.kind === 'text') this.setTool('cursor')
-    this.select(d.id)
-    this.changed()
+    // brush strokes come in a row: the brush stays on (Esc or the cursor tool ends it)
+    const free = isFreehand(d.kind)
+    if ((!this.stayInMode && !free) || d.kind === 'text') this.setTool('cursor')
+    if (free) this.changed()
+    else {
+      this.select(d.id)
+      this.changed()
+    }
     if (d.kind === 'text' && this.onInlineText) {
       const sp = this.screenPts(d)?.[0]
       if (sp) this.onInlineText(d, sp, true)
